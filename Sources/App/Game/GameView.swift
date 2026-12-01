@@ -73,13 +73,15 @@ struct GameView: View {
     }
 
     /// Holding the record tile for five seconds is the only way in.
-    /// The board's swipe recognizer is separate and cannot start this hold.
+    /// SwiftUI's long-press ends if the finger drifts or the board redraws,
+    /// so a UIKit recognizer owns the five seconds instead.
     private var recordBox: some View {
         scoreBox("РЕКОРД", play.match.best, tint: nil)
-            .contentShape(Rectangle())
-            .onLongPressGesture(minimumDuration: 5, maximumDistance: 24) {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                router.enterSecret()
+            .overlay {
+                RecordHold(seconds: 5) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    router.enterSecret()
+                }
             }
     }
 
@@ -150,6 +152,55 @@ struct GameView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.18, green: 0.55, blue: 0.28))
                     .padding(.top, 6)
+            }
+        }
+    }
+}
+
+/// Five-second press on the record tile. The view stays put while the snake
+/// redraws, and a resting finger may drift without cancelling the hold.
+private struct RecordHold: UIViewRepresentable {
+    var seconds: TimeInterval
+    var onFire: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFire: onFire)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = true
+        let press = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.fire(_:))
+        )
+        press.minimumPressDuration = seconds
+        press.allowableMovement = 160
+        view.addGestureRecognizer(press)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onFire = onFire
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 58, height: proposal.height ?? 44)
+    }
+
+    final class Coordinator: NSObject {
+        var onFire: () -> Void
+
+        init(onFire: @escaping () -> Void) {
+            self.onFire = onFire
+        }
+
+        @objc func fire(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began else { return }
+            let fire = onFire
+            Task { @MainActor in
+                fire()
             }
         }
     }
