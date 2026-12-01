@@ -65,6 +65,21 @@ public struct SnakeGame: Sendable {
         return 0.22 - Double(steps) * 0.005
     }
 
+    /// A swipe finishes the current cell this soon, instead of jumping there.
+    /// A remainder that is already shorter is left alone.
+    public static let hurryLead: TimeInterval = 0.05
+
+    public static func hurriedInterval(
+        elapsed: TimeInterval,
+        interval: TimeInterval,
+        lead: TimeInterval = hurryLead
+    ) -> TimeInterval {
+        let safeElapsed = max(0, elapsed)
+        let remaining = interval - safeElapsed
+        if remaining <= lead { return interval }
+        return safeElapsed + lead
+    }
+
     public init(placement: FoodPlacement = .random) {
         let mid = Self.size / 2
         snake = [
@@ -262,5 +277,56 @@ public struct SnakeMatch: Sendable {
 
     public mutating func restart() {
         game.newGame()
+    }
+}
+
+public struct TouchRect: Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public func contains(x: Double, y: Double) -> Bool {
+        guard width > 0, height > 0 else { return false }
+        return x >= self.x && y >= self.y && x <= self.x + width && y <= self.y + height
+    }
+}
+
+/// A swipe turns the snake. It never opens the secret: a touch that starts on
+/// the record chip produces no direction, so the hold on that chip stays put.
+public enum SwipeReading {
+    public static let minimumDistance: Double = 14
+
+    public static func direction(dx: Double, dy: Double) -> MoveDirection? {
+        guard (dx * dx + dy * dy).squareRoot() >= minimumDistance else { return nil }
+        if abs(dx) > abs(dy) {
+            return dx > 0 ? .right : .left
+        }
+        return dy > 0 ? .down : .up
+    }
+
+    public static func turn(
+        dx: Double,
+        dy: Double,
+        startX: Double,
+        startY: Double,
+        record: TouchRect
+    ) -> MoveDirection? {
+        guard !record.contains(x: startX, y: startY) else { return nil }
+        return direction(dx: dx, dy: dy)
+    }
+}
+
+public enum BoardMotion {
+    /// The board only animates while a match is running on the game screen.
+    public static func animates(isRunning: Bool, secretOpen: Bool) -> Bool {
+        isRunning && !secretOpen
     }
 }

@@ -10,6 +10,7 @@ struct GameView: View {
     @State private var turnedThisDrag = false
     @State private var dragOrigin: CGPoint?
     @State private var lastSecretAttempt = Date.distantPast
+    @State private var recordFrame = TouchRect(x: 0, y: 0, width: 0, height: 0)
 
     var body: some View {
         VStack(spacing: 18) {
@@ -22,14 +23,54 @@ struct GameView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
+                .simultaneousGesture(playSwipe)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backdrop)
+        .background {
+            backdrop
+                .contentShape(Rectangle())
+                .simultaneousGesture(playSwipe)
+        }
+        .coordinateSpace(name: "game")
+        .onPreferenceChange(RecordFrameKey.self) { frame in
+            recordFrame = TouchRect(
+                x: Double(frame.origin.x),
+                y: Double(frame.origin.y),
+                width: Double(frame.size.width),
+                height: Double(frame.size.height)
+            )
+        }
         .onAppear { syncPlayLoop() }
         .onDisappear { play.suspend() }
         .onChange(of: router.screen) { _, _ in syncPlayLoop() }
         .onChange(of: scenePhase) { _, _ in syncPlayLoop() }
+    }
+
+    /// Turns the snake from anywhere on the game. A touch that starts on the
+    /// record chip is ignored here: only the five-second hold on that chip opens the site.
+    private var playSwipe: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("game"))
+            .onChanged { value in
+                if dragOrigin != value.startLocation {
+                    dragOrigin = value.startLocation
+                    turnedThisDrag = false
+                }
+                guard !turnedThisDrag else { return }
+                guard let direction = SwipeReading.turn(
+                    dx: Double(value.translation.width),
+                    dy: Double(value.translation.height),
+                    startX: Double(value.startLocation.x),
+                    startY: Double(value.startLocation.y),
+                    record: recordFrame
+                ) else { return }
+                turnedThisDrag = true
+                play.turn(direction)
+            }
+            .onEnded { _ in
+                turnedThisDrag = false
+                dragOrigin = nil
+            }
     }
 
     /// The board stays mounted under the secret screen so a snapshot still
@@ -71,8 +112,10 @@ struct GameView: View {
                 Button("Заново") { play.restart() }
                     .buttonStyle(.bordered)
             }
+            .simultaneousGesture(playSwipe)
             HStack(spacing: 10) {
                 scoreBox("СЧЁТ", play.match.game.score, tint: play.match.game.bonus == nil ? nil : .yellow)
+                    .simultaneousGesture(playSwipe)
                 recordBox
                 Spacer(minLength: 0)
             }
@@ -88,6 +131,14 @@ struct GameView: View {
                 GeometryReader { geo in
                     RecordHold(seconds: 5, onFire: openSecret)
                         .frame(width: geo.size.width, height: geo.size.height)
+                }
+            }
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: RecordFrameKey.self,
+                        value: geo.frame(in: .named("game"))
+                    )
                 }
             }
     }
@@ -116,46 +167,37 @@ struct GameView: View {
     }
 
     private var board: some View {
-        TimelineView(.animation) { timeline in
-            let game = play.match.game
-            ZStack {
-                SnakeBoard(
-                    game: game,
-                    previous: play.previousSnake,
-                    progress: play.progress(at: timeline.date),
-                    time: timeline.date
-                )
-                .gesture(
-                    DragGesture(minimumDistance: 8)
-                        .onChanged { value in
-                            if dragOrigin != value.startLocation {
-                                dragOrigin = value.startLocation
-                                turnedThisDrag = false
-                            }
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            guard hypot(dx, dy) >= 14, !turnedThisDrag else { return }
-                            turnedThisDrag = true
-                            if abs(dx) > abs(dy) {
-                                play.turn(dx > 0 ? .right : .left)
-                            } else {
-                                play.turn(dy > 0 ? .down : .up)
-                            }
-                        }
-                        .onEnded { _ in
-                            turnedThisDrag = false
-                            dragOrigin = nil
-                        }
-                )
-                if game.isGameOver {
-                    gameOver
+        let secretOpen = router.screen != .game
+        let animating = BoardMotion.animates(isRunning: play.isRunning, secretOpen: secretOpen)
+        return Group {
+            if animating {
+                TimelineView(.animation) { timeline in
+                    boardLayers(at: timeline.date)
                 }
+            } else {
+                boardLayers(at: .now)
             }
         }
         .frame(maxWidth: 420)
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+        .simultaneousGesture(playSwipe)
+    }
+
+    private func boardLayers(at date: Date) -> some View {
+        let game = play.match.game
+        return ZStack {
+            SnakeBoard(
+                game: game,
+                previous: play.previousSnake,
+                progress: play.progress(at: date),
+                time: date
+            )
+            if game.isGameOver {
+                gameOver
+            }
+        }
     }
 
     private var gameOver: some View {
@@ -182,8 +224,19 @@ struct GameView: View {
     }
 }
 
+private struct RecordFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 {
+            value = next
+        }
+    }
+}
+
 /// Five-second press on the record tile. The view stays put while the snake
 /// redraws, and a resting finger may drift without cancelling the hold.
+/// This is the only control that opens the site.
 private struct RecordHold: UIViewRepresentable {
     var seconds: TimeInterval
     var onFire: () -> Void
@@ -426,7 +479,7 @@ final class SnakePlay {
     var didBeatRecord = false
     private var loop: Task<Void, Never>?
     private var wantsRun = false
-    private var hurry = false
+    private var hurryDeadline: Date?
     private var stepStarted = Date()
     private var interval: TimeInterval = SnakeGame.tickInterval(score: 0)
 
@@ -475,7 +528,9 @@ final class SnakePlay {
             return
         }
         if accepted {
-            hurry = true
+            let elapsed = Date().timeIntervalSince(stepStarted)
+            interval = SnakeGame.hurriedInterval(elapsed: elapsed, interval: interval)
+            hurryDeadline = Date().addingTimeInterval(SnakeGame.hurryLead)
         }
     }
 
@@ -495,7 +550,7 @@ final class SnakePlay {
         interval = SnakeGame.tickInterval(score: match.game.score)
         stepStarted = Date()
         isRunning = true
-        hurry = true
+        hurryDeadline = Date()
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 16_000_000)
@@ -505,18 +560,21 @@ final class SnakePlay {
         }
     }
 
-    /// A swipe steps as soon as the next slice, instead of waiting out the cell.
+    /// A swipe finishes the current cell within a twentieth of a second.
+    /// Starting a match still steps on the next slice.
     private func tickIfDue() {
         guard wantsRun, !match.game.isGameOver else { return }
         let elapsed = Date().timeIntervalSince(stepStarted)
-        guard hurry || elapsed >= interval else { return }
-        hurry = false
+        let hurried = hurryDeadline.map { Date() >= $0 } ?? false
+        guard hurried || elapsed >= interval else { return }
+        hurryDeadline = nil
         tick()
     }
 
     private func stopLoop() {
         loop?.cancel()
         loop = nil
+        hurryDeadline = nil
         isRunning = false
     }
 

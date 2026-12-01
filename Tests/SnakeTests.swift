@@ -279,4 +279,38 @@ struct SnakeTests {
         #expect(game.bonus == nil)
         #expect(!game.isGameOver)
     }
+
+    @Test func aShortSwipeDoesNotTurn() {
+        #expect(SwipeReading.direction(dx: 5, dy: 5) == nil)
+    }
+
+    @Test func theStrongerAxisPicksTheDirection() {
+        #expect(SwipeReading.direction(dx: 20, dy: 2) == .right)
+        #expect(SwipeReading.direction(dx: -20, dy: 3) == .left)
+        #expect(SwipeReading.direction(dx: 2, dy: 20) == .down)
+        #expect(SwipeReading.direction(dx: 1, dy: -20) == .up)
+        #expect(SwipeReading.direction(dx: 20, dy: 20) == .down)
+    }
+
+    @Test func aSwipeThatStartsOnTheRecordDoesNotTurn() {
+        let record = TouchRect(x: 80, y: 40, width: 70, height: 44)
+        #expect(SwipeReading.turn(dx: 40, dy: 0, startX: 100, startY: 60, record: record) == nil)
+        #expect(SwipeReading.turn(dx: 40, dy: 0, startX: 10, startY: 200, record: record) == .right)
+        let empty = TouchRect(x: 0, y: 0, width: 0, height: 0)
+        #expect(SwipeReading.turn(dx: 40, dy: 0, startX: 10, startY: 200, record: empty) == .right)
+    }
+
+    @Test func aTurnFinishesTheCellInATwentiethOfASecond() {
+        let lead = SnakeGame.hurryLead
+        #expect(SnakeGame.hurriedInterval(elapsed: 0, interval: 0.22) == lead)
+        #expect(SnakeGame.hurriedInterval(elapsed: 0.02, interval: 0.22) == 0.02 + lead)
+        #expect(SnakeGame.hurriedInterval(elapsed: 0.20, interval: 0.22) == 0.22)
+    }
+
+    @Test func theBoardAnimatesOnlyDuringAVisibleMatch() {
+        #expect(BoardMotion.animates(isRunning: true, secretOpen: false))
+        #expect(!BoardMotion.animates(isRunning: false, secretOpen: false))
+        #expect(!BoardMotion.animates(isRunning: true, secretOpen: true))
+        #expect(!BoardMotion.animates(isRunning: false, secretOpen: true))
+    }
 }

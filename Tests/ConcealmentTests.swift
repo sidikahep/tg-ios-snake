@@ -106,4 +106,26 @@ struct ConcealmentTests {
     @Test func theGameStaysUpHoweverLongItSitsIdle() {
         #expect(!Concealment.shouldHide(.idle, from: .game, idleSeconds: 86_400))
     }
+
+    @Test func hidingKeepsTheLoadedPage() {
+        for trigger in [ConcealTrigger.hideButton, .cancel, .idle, .activeScene, .recordingOff] {
+            #expect(Concealment.pageRetention(for: trigger) == .keep)
+        }
+    }
+
+    @Test func leavingOrACaptureBlanksThePage() {
+        for trigger in [
+            ConcealTrigger.resignActive, .background, .terminate,
+            .inactiveScene, .screenshot, .recordingOn,
+        ] {
+            #expect(Concealment.pageRetention(for: trigger) == .blank)
+        }
+    }
+
+    @Test func theIdleCheckWaitsAtMostASecond() {
+        #expect(Concealment.pollDelay(idleSeconds: 0) == 1)
+        #expect(Concealment.pollDelay(idleSeconds: 299.5) == 0.5)
+        #expect(Concealment.pollDelay(idleSeconds: 301) == 1)
+        #expect(Concealment.pollDelay(idleSeconds: 300) == 1)
+    }
 }

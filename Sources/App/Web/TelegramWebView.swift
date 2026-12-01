@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import PuzzleBoxCore
 
 /// Official Telegram Web K. Login is the site's own phone and code.
 struct TelegramWebView: View {
@@ -16,7 +17,7 @@ struct TelegramWebView: View {
         NavigationStack {
             TelegramPage()
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Telegram")
+                .navigationTitle(SecretChrome.navigationTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(isPresented: $showSettings) {
                     AppPasswordSettings()

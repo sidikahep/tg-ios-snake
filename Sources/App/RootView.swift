@@ -13,27 +13,27 @@ struct RootView: View {
                 // scenePhase can update after the app-switcher snapshot.
                 // willResignActive below closes the site earlier than that.
                 if CapturePolicy.concealsWhenInactive(phase == .active) {
-                    router.hide()
+                    router.conceal(for: .inactiveScene)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                router.hide()
+                router.conceal(for: .resignActive)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                router.hide()
+                router.conceal(for: .background)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
-                router.hide()
+                router.conceal(for: .terminate)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
                 let captured = (note.object as? UIScreen)?.isCaptured ?? false
                 if CapturePolicy.hidesMessenger(isCaptured: captured, didTakeScreenshot: false) {
-                    router.hide()
+                    router.conceal(for: .recordingOn)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
                 if CapturePolicy.hidesMessenger(isCaptured: false, didTakeScreenshot: true) {
-                    router.hide()
+                    router.conceal(for: .screenshot)
                 }
             }
     }
@@ -43,13 +43,15 @@ struct RootView: View {
             GameView()
                 .allowsHitTesting(router.screen == .game)
                 .accessibilityHidden(router.screen != .game)
-            if router.screen != .game {
-                SecretOverlay {
+            if router.secretLayerMounted {
+                SecretOverlay(visible: router.screen != .game) {
                     SecretHost()
                         .environment(router)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .allowsHitTesting(router.screen != .game)
+                .accessibilityHidden(router.screen == .game)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -58,7 +60,6 @@ struct RootView: View {
 
     private func autoLockLoop() async {
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
             let cover: CoverScreen
             switch router.screen {
             case .game: cover = .game
@@ -67,8 +68,10 @@ struct RootView: View {
             }
             let idle = Date().timeIntervalSince(router.lastActivity)
             if Concealment.shouldHide(.idle, from: cover, idleSeconds: idle) {
-                router.hide()
+                router.conceal(for: .idle)
             }
+            let delay = Concealment.pollDelay(idleSeconds: idle)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
     }
 }
@@ -79,14 +82,15 @@ private struct SecretHost: View {
     @Environment(AppRouter.self) private var router
 
     var body: some View {
-        Group {
-            switch router.screen {
-            case .lock:
-                LockScreenView()
-            case .messenger:
+        ZStack {
+            if router.pageIsWarm || router.screen == .messenger {
                 TelegramWebView()
-            case .game:
-                EmptyView()
+                    .opacity(router.screen == .messenger ? 1 : 0)
+                    .allowsHitTesting(router.screen == .messenger)
+                    .accessibilityHidden(router.screen != .messenger)
+            }
+            if router.screen == .lock {
+                LockScreenView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

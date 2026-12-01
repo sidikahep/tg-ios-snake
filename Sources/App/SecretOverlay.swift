@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import PuzzleBoxCore
 
 /// Hides whatever secret screen is on top before UIKit takes a system snapshot.
 @MainActor
@@ -8,8 +9,12 @@ final class SecretSurface {
     static let shared = SecretSurface()
     weak var controller: SecretOverlayController?
 
-    func concealImmediately() {
-        controller?.conceal()
+    func concealImmediately(blankPage: Bool = false) {
+        controller?.conceal(blankPage: blankPage)
+    }
+
+    func reveal() {
+        controller?.reveal()
     }
 }
 
@@ -20,11 +25,13 @@ final class SecretSurface {
 /// canvas will not grow to the window, the site is hosted normally instead —
 /// a squeezed page is worse than a screenshot.
 struct SecretOverlay: UIViewControllerRepresentable {
+    var visible: Bool
     private let content: AnyView
 
     /// The hosted view is installed once. Replacing it on every refresh would
     /// wipe what the person is typing and reload the site.
-    init<V: View>(@ViewBuilder content: () -> V) {
+    init<V: View>(visible: Bool, @ViewBuilder content: () -> V) {
+        self.visible = visible
         self.content = AnyView(content())
     }
 
@@ -32,7 +39,13 @@ struct SecretOverlay: UIViewControllerRepresentable {
         SecretOverlayController(rootView: content)
     }
 
-    func updateUIViewController(_ controller: SecretOverlayController, context: Context) {}
+    func updateUIViewController(_ controller: SecretOverlayController, context: Context) {
+        if visible {
+            controller.reveal()
+        } else {
+            controller.conceal(blankPage: false)
+        }
+    }
 
     func sizeThatFits(
         _ proposal: ProposedViewSize,
@@ -62,6 +75,7 @@ final class SecretOverlayController: UIViewController {
     private var didEmbed = false
     private var shielded = false
     private var layoutPasses = 0
+    private var layingOut = false
     private(set) var isConcealed = false
 
     init(rootView: some View) {
@@ -87,55 +101,92 @@ final class SecretOverlayController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        guard !layingOut else { return }
+        layingOut = true
+        defer { layingOut = false }
         embedIfNeeded()
         guard !isConcealed else {
-            applyConcealed()
+            applyConcealed(includingPresented: false)
             return
         }
         guard shielded, let canvas else {
             if didEmbed { revealContent() }
             return
         }
-        let tooSmall = canvas.bounds.width < view.bounds.width * 0.85
-            || canvas.bounds.height < view.bounds.height * 0.85
-        if tooSmall {
-            layoutPasses += 1
+        let decision = CapturePolicy.shieldFit(
+            field: ViewSize(width: Double(field.bounds.width), height: Double(field.bounds.height)),
+            canvas: ViewSize(width: Double(canvas.bounds.width), height: Double(canvas.bounds.height)),
+            window: ViewSize(width: Double(view.bounds.width), height: Double(view.bounds.height)),
+            pass: layoutPasses
+        )
+        switch decision {
+        case .show:
+            layoutPasses = 0
+            revealContent()
+        case .stretchCanvas:
             canvas.frame = field.bounds
-            if layoutPasses > 2 {
-                abandonShield()
+            let grown = CapturePolicy.shieldFit(
+                field: ViewSize(width: Double(field.bounds.width), height: Double(field.bounds.height)),
+                canvas: ViewSize(width: Double(canvas.bounds.width), height: Double(canvas.bounds.height)),
+                window: ViewSize(width: Double(view.bounds.width), height: Double(view.bounds.height)),
+                pass: 0
+            )
+            if grown == .show {
+                layoutPasses = 0
                 revealContent()
+            } else {
+                layoutPasses += 1
             }
-        } else {
+        case .wait:
+            layoutPasses += 1
+        case .hostUnshielded:
+            abandonShield()
             revealContent()
         }
     }
 
     /// Called synchronously from Hide and from leaving the foreground.
-    func conceal() {
-        guard !isConcealed else {
-            applyConcealed()
-            return
-        }
-        isConcealed = true
+    /// Blanking is only for leaving the app or a capture. Hide keeps the page.
+    func conceal(blankPage: Bool) {
+        let wasConcealed = isConcealed
         let animationsWereEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsWereEnabled) }
-        applyConcealed()
-        stopWebContent(in: view)
+        isConcealed = true
+        applyConcealed(includingPresented: !wasConcealed)
+        if blankPage {
+            blankWebContent(in: view)
+        } else if !wasConcealed {
+            suspendWebContent(in: view)
+        }
+        guard !wasConcealed || blankPage else { return }
         if let root = view.window?.rootViewController {
             dismissPresentedChain(from: root)
         }
         view.window?.windowScene?.windows.forEach { $0.endEditing(true) }
         view.window?.layoutIfNeeded()
-        // Commit the hidden layer before UIKit takes the app-switcher snapshot.
         CATransaction.flush()
     }
 
-    private func applyConcealed() {
+    /// Shows the layer again. A page that was blanked loads once more; a kept page does not.
+    func reveal() {
+        guard isConcealed else { return }
+        isConcealed = false
+        view.isHidden = false
+        view.alpha = 1
+        host.view.alpha = 0
+        resumeWebContent(in: view)
+        if let root = view.window?.rootViewController {
+            restorePresentedChain(from: root)
+        }
+        view.layoutIfNeeded()
+    }
+
+    private func applyConcealed(includingPresented: Bool) {
         view.alpha = 0
         view.isHidden = true
         host.view.alpha = 0
-        if let root = view.window?.rootViewController {
+        if includingPresented, let root = view.window?.rootViewController {
             hidePresentedChain(from: root)
         }
     }
@@ -218,6 +269,7 @@ final class SecretOverlayController: UIViewController {
     private func abandonShield() {
         guard shielded else { return }
         shielded = false
+        deactivateEdges(of: host.view)
         host.view.removeFromSuperview()
         field.removeFromSuperview()
         canvas?.removeFromSuperview()
@@ -225,8 +277,32 @@ final class SecretOverlayController: UIViewController {
         pinEdges(of: host.view, to: view)
     }
 
+    /// Edge constraints may live on the canvas, the field, or a higher ancestor.
+    /// Clearing the whole chain stops a re-pin from fighting the old parent.
+    private func deactivateEdges(of child: UIView) {
+        var view: UIView? = child
+        var stale: [NSLayoutConstraint] = []
+        while let current = view {
+            for constraint in current.constraints {
+                let first = constraint.firstItem as? UIView
+                let second = constraint.secondItem as? UIView
+                guard first === child || second === child else { continue }
+                switch constraint.firstAttribute {
+                case .top, .bottom, .leading, .trailing, .width, .height:
+                    stale.append(constraint)
+                default:
+                    break
+                }
+            }
+            view = current.superview
+        }
+        NSLayoutConstraint.deactivate(stale)
+    }
+
     private func pinEdges(of child: UIView, to parent: UIView) {
+        deactivateEdges(of: child)
         if child.superview !== parent {
+            child.removeFromSuperview()
             parent.addSubview(child)
         }
         child.translatesAutoresizingMaskIntoConstraints = false
@@ -256,12 +332,33 @@ final class SecretOverlayController: UIViewController {
         view.setContentCompressionResistancePriority(.init(1), for: .vertical)
     }
 
-    private func stopWebContent(in view: UIView) {
+    private func blankWebContent(in view: UIView) {
         if let webView = view as? WKWebView {
             webView.stopLoading()
             webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+            if let blank = URL(string: "about:blank") {
+                webView.load(URLRequest(url: blank))
+            }
         }
-        view.subviews.forEach { stopWebContent(in: $0) }
+        view.subviews.forEach { blankWebContent(in: $0) }
+    }
+
+    private func suspendWebContent(in view: UIView) {
+        if let webView = view as? WKWebView {
+            webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        }
+        view.subviews.forEach { suspendWebContent(in: $0) }
+    }
+
+    private func resumeWebContent(in view: UIView) {
+        if let webView = view as? WKWebView {
+            webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
+            let address = webView.url?.absoluteString ?? ""
+            if address.isEmpty || address == "about:blank" {
+                webView.load(URLRequest(url: TelegramWebView.page))
+            }
+        }
+        view.subviews.forEach { resumeWebContent(in: $0) }
     }
 
     private func hidePresentedChain(from controller: UIViewController) {
@@ -279,6 +376,16 @@ final class SecretOverlayController: UIViewController {
             dismissPresentedChain(from: child)
         }
         controller.presentedViewController?.dismiss(animated: false)
+    }
+
+    private func restorePresentedChain(from controller: UIViewController) {
+        for child in controller.children {
+            restorePresentedChain(from: child)
+        }
+        guard let presented = controller.presentedViewController else { return }
+        presented.view.isHidden = false
+        presented.view.alpha = 1
+        restorePresentedChain(from: presented)
     }
 }
 
