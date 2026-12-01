@@ -225,7 +225,7 @@ struct GameView: View {
 }
 
 private struct RecordFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
+    static let defaultValue: CGRect = .zero
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         let next = nextValue()
         if next.width > 0, next.height > 0 {
