@@ -189,6 +189,7 @@ private struct RecordHold: UIViewRepresentable {
         CGSize(width: proposal.width ?? 58, height: proposal.height ?? 44)
     }
 
+    @MainActor
     final class Coordinator: NSObject {
         var onFire: () -> Void
 
@@ -198,10 +199,7 @@ private struct RecordHold: UIViewRepresentable {
 
         @objc func fire(_ gesture: UILongPressGestureRecognizer) {
             guard gesture.state == .began else { return }
-            let fire = onFire
-            Task { @MainActor in
-                fire()
-            }
+            onFire()
         }
     }
 }
