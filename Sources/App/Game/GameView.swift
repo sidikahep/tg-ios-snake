@@ -356,8 +356,9 @@ final class SnakePlay {
 
     init() {
         let best = UserDefaults.standard.integer(forKey: "bestScore")
-        match = SnakeMatch(best: best)
-        previousSnake = match.game.snake
+        let opened = SnakeMatch(best: best)
+        match = opened
+        previousSnake = opened.game.snake
     }
 
     func progress(at date: Date) -> CGFloat {
