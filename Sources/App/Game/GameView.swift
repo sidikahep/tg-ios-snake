@@ -7,6 +7,8 @@ struct GameView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var play = SnakePlay()
+    @State private var turnedThisDrag = false
+    @State private var dragOrigin: CGPoint?
 
     var body: some View {
         VStack(spacing: 18) {
@@ -50,39 +52,60 @@ struct GameView: View {
         .ignoresSafeArea()
     }
 
+    @State private var lastSecretAttempt = Date.distantPast
+
     private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text("Snake")
-                .font(.system(size: 32, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color(red: 0.13, green: 0.45, blue: 0.24))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Spacer(minLength: 8)
-            scoreBox("СЧЁТ", play.match.game.score, tint: play.match.game.bonus == nil ? nil : .yellow)
-            recordBox
-            Button {
-                play.togglePause()
-            } label: {
-                Image(systemName: play.isRunning ? "pause.fill" : "play.fill")
-            }
-            .buttonStyle(.bordered)
-            Button("Заново") { play.restart() }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                Text("Snake")
+                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.13, green: 0.45, blue: 0.24))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Spacer(minLength: 8)
+                Button {
+                    play.togglePause()
+                } label: {
+                    Image(systemName: play.isRunning ? "pause.fill" : "play.fill")
+                }
                 .buttonStyle(.bordered)
+                Button("Заново") { play.restart() }
+                    .buttonStyle(.bordered)
+            }
+            HStack(spacing: 10) {
+                scoreBox("СЧЁТ", play.match.game.score, tint: play.match.game.bonus == nil ? nil : .yellow)
+                recordBox
+            }
         }
         .frame(maxWidth: 420)
     }
 
-    /// Holding the record tile for five seconds is the only way in.
-    /// SwiftUI's long-press ends if the finger drifts or the board redraws,
-    /// so a UIKit recognizer owns the five seconds instead.
+    /// The whole tile is the hold target. A clear overlay with no size was
+    /// sitting on top of the label and never received the finger.
     private var recordBox: some View {
-        scoreBox("РЕКОРД", play.match.best, tint: nil)
-            .overlay {
-                RecordHold(seconds: 5) {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    router.enterSecret()
-                }
+        VStack(spacing: 2) {
+            Text("РЕКОРД").font(.caption2).foregroundStyle(.secondary)
+            Text("\(play.match.best)")
+                .font(.headline.monospacedDigit())
+                .contentTransition(.numericText())
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            GeometryReader { geo in
+                RecordHold(seconds: 5, onFire: openSecret)
+                    .frame(width: geo.size.width, height: geo.size.height)
             }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func openSecret() {
+        let now = Date()
+        guard now.timeIntervalSince(lastSecretAttempt) > 1 else { return }
+        lastSecretAttempt = now
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        router.enterSecret()
     }
 
     private func scoreBox(_ label: String, _ value: Int, tint: Color?) -> some View {
@@ -111,15 +134,25 @@ struct GameView: View {
                     time: timeline.date
                 )
                 .gesture(
-                    DragGesture(minimumDistance: 20)
-                        .onEnded { value in
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            if dragOrigin != value.startLocation {
+                                dragOrigin = value.startLocation
+                                turnedThisDrag = false
+                            }
                             let dx = value.translation.width
                             let dy = value.translation.height
+                            guard hypot(dx, dy) >= 14, !turnedThisDrag else { return }
+                            turnedThisDrag = true
                             if abs(dx) > abs(dy) {
                                 play.turn(dx > 0 ? .right : .left)
                             } else {
                                 play.turn(dy > 0 ? .down : .up)
                             }
+                        }
+                        .onEnded { _ in
+                            turnedThisDrag = false
+                            dragOrigin = nil
                         }
                 )
                 if game.isGameOver {
@@ -167,26 +200,28 @@ private struct RecordHold: UIViewRepresentable {
         Coordinator(onFire: onFire)
     }
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .clear
+    func makeUIView(context: Context) -> HoldSurface {
+        let view = HoldSurface()
         view.isUserInteractionEnabled = true
+        view.backgroundColor = .clear
         let press = UILongPressGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.fire(_:))
         )
         press.minimumPressDuration = seconds
-        press.allowableMovement = 160
+        press.allowableMovement = 220
+        press.delaysTouchesBegan = false
+        press.cancelsTouchesInView = false
         view.addGestureRecognizer(press)
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func updateUIView(_ uiView: HoldSurface, context: Context) {
         context.coordinator.onFire = onFire
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 58, height: proposal.height ?? 44)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldSurface, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 180, height: 56))
     }
 
     @MainActor
@@ -201,6 +236,25 @@ private struct RecordHold: UIViewRepresentable {
             guard gesture.state == .began else { return }
             onFire()
         }
+    }
+}
+
+/// Fills the record tile and lights up the moment a finger lands, so the
+/// five-second hold is visibly underway before it opens.
+private final class HoldSurface: UIView {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        backgroundColor = UIColor.white.withAlphaComponent(0.22)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        backgroundColor = .clear
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        backgroundColor = .clear
     }
 }
 
@@ -400,6 +454,7 @@ final class SnakePlay {
     var didBeatRecord = false
     private var loop: Task<Void, Never>?
     private var wantsRun = false
+    private var hurry = false
     private var stepStarted = Date()
     private var interval: TimeInterval = SnakeGame.tickInterval(score: 0)
 
@@ -439,11 +494,17 @@ final class SnakePlay {
 
     func turn(_ direction: MoveDirection) {
         var next = match
-        next.game.setDirection(direction)
+        let accepted = next.game.setDirection(direction)
         match = next
-        guard !match.game.isGameOver, !wantsRun else { return }
-        wantsRun = true
-        startLoop()
+        guard !match.game.isGameOver else { return }
+        if !wantsRun || loop == nil {
+            wantsRun = true
+            startLoop()
+            return
+        }
+        if accepted {
+            hurry = true
+        }
     }
 
     func restart() {
@@ -462,16 +523,23 @@ final class SnakePlay {
         interval = SnakeGame.tickInterval(score: match.game.score)
         stepStarted = Date()
         isRunning = true
-        var leadIn = true
+        hurry = true
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                let pause = leadIn ? 0.08 : (self?.interval ?? 0.3)
-                leadIn = false
-                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: 16_000_000)
                 if Task.isCancelled { break }
-                self?.tick()
+                self?.tickIfDue()
             }
         }
+    }
+
+    /// A swipe steps as soon as the next slice, instead of waiting out the cell.
+    private func tickIfDue() {
+        guard wantsRun, !match.game.isGameOver else { return }
+        let elapsed = Date().timeIntervalSince(stepStarted)
+        guard hurry || elapsed >= interval else { return }
+        hurry = false
+        tick()
     }
 
     private func stopLoop() {

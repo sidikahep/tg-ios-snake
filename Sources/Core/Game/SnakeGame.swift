@@ -58,10 +58,11 @@ public struct SnakeGame: Sendable {
     private var queued: MoveDirection
     private var bonusLeft: Int
 
-    /// Seconds between steps. Starts leisurely and tightens as the score climbs.
+    /// Seconds between steps. Starts quick enough to answer a swipe and
+    /// tightens as the score climbs, without dropping under a tenth of a second.
     public static func tickInterval(score: Int) -> TimeInterval {
-        let steps = min(max(score, 0), 28)
-        return 0.30 - Double(steps) * 0.007
+        let steps = min(max(score, 0), 24)
+        return 0.22 - Double(steps) * 0.005
     }
 
     public init(placement: FoodPlacement = .random) {
@@ -106,11 +107,15 @@ public struct SnakeGame: Sendable {
     }
 
     /// Queues a turn. The opposite of the committed direction is ignored, so a
-    /// 180-degree reversal cannot happen on the next tick.
-    public mutating func setDirection(_ newDirection: MoveDirection) {
-        guard !isGameOver else { return }
-        guard !newDirection.isOpposite(of: direction) else { return }
+    /// 180-degree reversal cannot happen on the next tick. Returns whether the
+    /// queue actually changed.
+    @discardableResult
+    public mutating func setDirection(_ newDirection: MoveDirection) -> Bool {
+        guard !isGameOver else { return false }
+        guard !newDirection.isOpposite(of: direction) else { return false }
+        guard queued != newDirection else { return false }
         queued = newDirection
+        return true
     }
 
     /// Advances one cell. Returns false when the game is already over or this
