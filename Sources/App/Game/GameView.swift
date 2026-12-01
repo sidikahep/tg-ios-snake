@@ -192,29 +192,26 @@ private struct RecordHold: UIViewRepresentable {
         Coordinator(onFire: onFire)
     }
 
-    func makeUIView(context: Context) -> HoldSurface {
-        let view = HoldSurface()
-        view.holdSeconds = seconds
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
         view.isUserInteractionEnabled = true
         view.backgroundColor = .clear
+        view.isOpaque = false
         let press = UILongPressGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.fire(_:))
         )
         press.minimumPressDuration = seconds
         press.allowableMovement = 220
-        press.delaysTouchesBegan = false
-        press.cancelsTouchesInView = false
         view.addGestureRecognizer(press)
         return view
     }
 
-    func updateUIView(_ uiView: HoldSurface, context: Context) {
-        uiView.holdSeconds = seconds
+    func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onFire = onFire
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldSurface, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: 72, height: 44))
     }
 
@@ -230,79 +227,6 @@ private struct RecordHold: UIViewRepresentable {
             guard gesture.state == .began else { return }
             onFire()
         }
-    }
-}
-
-/// Compact record chip. A finger lights the tile and fills a bar along its
-/// bottom; letting go early clears the bar.
-private final class HoldSurface: UIView {
-    var holdSeconds: TimeInterval = 5
-    private let fill = CALayer()
-    private var pressing = false
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isOpaque = false
-        clipsToBounds = true
-        layer.cornerRadius = 10
-        fill.backgroundColor = UIColor(red: 0.20, green: 0.62, blue: 0.32, alpha: 0.9).cgColor
-        fill.anchorPoint = CGPoint(x: 0, y: 1)
-        layer.addSublayer(fill)
-    }
-
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard !pressing else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fill.position = CGPoint(x: 0, y: bounds.height)
-        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
-        CATransaction.commit()
-    }
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesBegan(touches, with: event)
-        pressing = true
-        backgroundColor = UIColor.white.withAlphaComponent(0.18)
-        let width = bounds.width
-        fill.removeAllAnimations()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fill.position = CGPoint(x: 0, y: bounds.height)
-        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
-        CATransaction.commit()
-        let grow = CABasicAnimation(keyPath: "bounds.size.width")
-        grow.fromValue = 0
-        grow.toValue = width
-        grow.duration = holdSeconds
-        grow.timingFunction = CAMediaTimingFunction(name: .linear)
-        grow.fillMode = .forwards
-        grow.isRemovedOnCompletion = false
-        fill.add(grow, forKey: "hold")
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        clearHold()
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesCancelled(touches, with: event)
-        clearHold()
-    }
-
-    private func clearHold() {
-        pressing = false
-        backgroundColor = .clear
-        fill.removeAllAnimations()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
-        CATransaction.commit()
     }
 }
 
