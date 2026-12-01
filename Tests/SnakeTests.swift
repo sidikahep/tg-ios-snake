@@ -33,7 +33,8 @@ struct SnakeTests {
             direction: .up,
             food: SnakePoint(row: 5, column: 5)
         )
-        #expect(!game.step())
+        let moved = game.step()
+        #expect(!moved)
         #expect(game.isGameOver)
         #expect(game.score == 0)
         #expect(game.snake[0] == SnakePoint(row: 0, column: 1))
@@ -55,7 +56,8 @@ struct SnakeTests {
             direction: .down,
             food: SnakePoint(row: 0, column: 0)
         )
-        #expect(!game.step())
+        let moved = game.step()
+        #expect(!moved)
         #expect(game.isGameOver)
         #expect(game.score == 0)
     }
@@ -71,7 +73,8 @@ struct SnakeTests {
             direction: .down,
             food: SnakePoint(row: 0, column: 0)
         )
-        #expect(game.step())
+        let moved = game.step()
+        #expect(moved)
         #expect(!game.isGameOver)
         #expect(game.snake[0] == SnakePoint(row: 2, column: 1))
         #expect(game.snake.count == 4)
@@ -85,7 +88,8 @@ struct SnakeTests {
             placement: .firstEmpty
         )
         let tail = game.snake.last
-        #expect(game.step())
+        let moved = game.step()
+        #expect(moved)
         #expect(game.score == 1)
         #expect(game.snake.count == 4)
         #expect(game.snake[0] == SnakePoint(row: 8, column: 9))
@@ -101,7 +105,8 @@ struct SnakeTests {
             food: SnakePoint(row: 0, column: 0)
         )
         let tail = game.snake.last
-        #expect(game.step())
+        let moved = game.step()
+        #expect(moved)
         #expect(game.score == 0)
         #expect(game.snake.count == 3)
         #expect(game.snake.last != tail)
@@ -115,7 +120,8 @@ struct SnakeTests {
             food: SnakePoint(row: 0, column: 0)
         )
         game.setDirection(.left)
-        #expect(game.step())
+        let moved = game.step()
+        #expect(moved)
         #expect(game.direction == .right)
         #expect(game.snake[0] == SnakePoint(row: 8, column: 9))
         #expect(!game.isGameOver)
@@ -129,7 +135,8 @@ struct SnakeTests {
         )
         game.setDirection(.left)
         game.setDirection(.up)
-        #expect(game.step())
+        let moved = game.step()
+        #expect(moved)
         #expect(game.direction == .up)
         #expect(game.snake[0] == SnakePoint(row: 3, column: 4))
     }
@@ -144,7 +151,8 @@ struct SnakeTests {
             ),
             best: 0
         )
-        #expect(match.game.step())
+        let moved = match.game.step()
+        #expect(moved)
         match.noteScore()
         #expect(match.best == 1)
 
