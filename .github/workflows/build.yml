@@ -1,0 +1,88 @@
+name: Build Snake iOS
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: snake-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          df -h /
+
+      - name: Install build tools
+        run: |
+          brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_ENV_HINTS: 1
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Test
+        run: |
+          xcodebuild build \
+            -project PuzzleBox.xcodeproj \
+            -scheme PuzzleBox \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          xcodebuild test \
+            -project PuzzleBox.xcodeproj \
+            -scheme PuzzleBoxCoreMac \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Build Release
+        run: |
+          xcodebuild build \
+            -project PuzzleBox.xcodeproj \
+            -scheme PuzzleBox \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package IPA
+        run: |
+          cd build/Build/Products/Release-iphoneos
+          mkdir -p Payload
+          cp -R PuzzleBox.app Payload/
+          zip -r -y PuzzleBox.ipa Payload
+          unzip -t PuzzleBox.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Snake-ipa
+          path: build/Build/Products/Release-iphoneos/PuzzleBox.ipa
+          if-no-files-found: error

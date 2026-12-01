@@ -1,0 +1,104 @@
+name: PuzzleBox
+options:
+  bundleIdPrefix: com.puzzlebox
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_DEBUG_DYLIB: NO
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_REQUIRED: NO
+    AD_HOC_CODE_SIGNING_ALLOWED: YES
+targets:
+  PuzzleBoxCore:
+    type: framework
+    platform: iOS
+    sources:
+      - Sources/Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.core
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_TESTABILITY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+  PuzzleBoxCoreMac:
+    type: framework
+    platform: macOS
+    deploymentTarget:
+      macOS: "15.0"
+    sources:
+      - Sources/Core
+    settings:
+      base:
+        PRODUCT_NAME: PuzzleBoxCore
+        PRODUCT_MODULE_NAME: PuzzleBoxCore
+        PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.core.mac
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_TESTABILITY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+    scheme:
+      testTargets:
+        - PuzzleBoxTestsMac
+  PuzzleBox:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/App
+      - path: Resources
+        buildPhase: resources
+    dependencies:
+      - target: PuzzleBoxCore
+        embed: true
+    info:
+      path: Info.plist
+      properties:
+        CFBundleName: "Змейка"
+        CFBundleDisplayName: "Змейка"
+        CFBundleShortVersionString: "3.6.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiredDeviceCapabilities:
+          - arm64
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.snake
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        DEAD_CODE_STRIPPING: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+    scheme:
+      testTargets:
+        - PuzzleBoxTests
+  PuzzleBoxTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: PuzzleBoxCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.tests
+        GENERATE_INFOPLIST_FILE: YES
+  PuzzleBoxTestsMac:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget:
+      macOS: "15.0"
+    sources:
+      - Tests
+    dependencies:
+      - target: PuzzleBoxCoreMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.tests.mac
+        GENERATE_INFOPLIST_FILE: YES
