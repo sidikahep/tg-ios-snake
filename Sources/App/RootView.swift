@@ -59,8 +59,14 @@ struct RootView: View {
     private func autoLockLoop() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 15_000_000_000)
-            if router.screen == .messenger,
-               Date().timeIntervalSince(router.lastActivity) > 300 {
+            let cover: CoverScreen
+            switch router.screen {
+            case .game: cover = .game
+            case .lock: cover = .lock
+            case .messenger: cover = .messenger
+            }
+            let idle = Date().timeIntervalSince(router.lastActivity)
+            if Concealment.shouldHide(.idle, from: cover, idleSeconds: idle) {
                 router.hide()
             }
         }
@@ -88,7 +94,7 @@ private struct SecretHost: View {
         .background {
             // A SwiftUI drag gesture here steals taps from the toolbar and the
             // back button. This recognizer only notes the touch and then fails.
-            if router.screen == .messenger {
+            if router.screen != .game {
                 IdleTouchInstaller { router.lastActivity = Date() }
             }
         }
@@ -96,7 +102,7 @@ private struct SecretHost: View {
 }
 
 /// Notes a touch anywhere in the window, then fails so buttons and the back
-/// gesture still receive it. Installed only while the site is open.
+/// gesture still receive it. Installed while the lock screen or the site is open.
 private struct IdleTouchInstaller: UIViewRepresentable {
     var onTouch: () -> Void
 

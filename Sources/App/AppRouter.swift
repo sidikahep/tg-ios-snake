@@ -31,6 +31,8 @@ final class AppRouter {
     /// Five-second hold on the record tile. No password yet means the site
     /// opens immediately; a password still stops on the lock screen.
     func enterSecret() {
+        // The five-minute clock starts when the secret opens, not at launch.
+        lastActivity = Date()
         switch SecretEntry.destination(hasPassword: vault.hasPassword) {
         case .lock:
             passwordIsSet = true
