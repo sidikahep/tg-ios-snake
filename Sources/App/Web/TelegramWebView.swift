@@ -57,9 +57,20 @@ private struct TelegramPage: UIViewRepresentable {
         configuration.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
+        webView.isOpaque = true
+        webView.backgroundColor = .systemBackground
+        webView.scrollView.backgroundColor = .systemBackground
         webView.load(URLRequest(url: TelegramWebView.page))
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: ()) {
+        webView.stopLoading()
+        webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        if let blank = URL(string: "about:blank") {
+            webView.load(URLRequest(url: blank))
+        }
+    }
 }

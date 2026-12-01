@@ -5,7 +5,7 @@ struct PuzzleBoxApp: App {
     @State private var router = AppRouter()
 
     var body: some Scene {
-        WindowGroup("Змейка") {
+        WindowGroup("Snake") {
             RootView()
                 .environment(router)
         }

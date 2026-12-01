@@ -10,11 +10,20 @@ struct RootView: View {
         screens
             .task { await autoLockLoop() }
             .onChange(of: scenePhase) { _, phase in
-                // Leaving the foreground for any reason — home, app switcher,
-                // Control Centre, a system sheet — closes the site at once.
-                if phase != .active {
+                // scenePhase can update after the app-switcher snapshot.
+                // willResignActive below closes the site earlier than that.
+                if CapturePolicy.concealsWhenInactive(phase == .active) {
                     router.hide()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                router.hide()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                router.hide()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                router.hide()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
                 let captured = (note.object as? UIScreen)?.isCaptured ?? false
@@ -30,23 +39,21 @@ struct RootView: View {
     }
 
     private var screens: some View {
-        Group {
-            switch router.screen {
-            case .game:
-                GameView()
-            case .lock:
-                LockScreenView()
-            case .messenger:
-                TelegramWebView()
+        ZStack {
+            GameView()
+                .allowsHitTesting(router.screen == .game)
+                .accessibilityHidden(router.screen != .game)
+            if router.screen != .game {
+                SecretOverlay {
+                    SecretHost()
+                        .environment(router)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
             }
         }
-        .background {
-            // A SwiftUI drag gesture here steals taps from the toolbar and the
-            // back button. This recognizer only notes the touch and then fails.
-            if router.screen == .messenger {
-                IdleTouchInstaller { router.lastActivity = Date() }
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(nil, value: router.screen)
     }
 
     private func autoLockLoop() async {
@@ -55,6 +62,34 @@ struct RootView: View {
             if router.screen == .messenger,
                Date().timeIntervalSince(router.lastActivity) > 300 {
                 router.hide()
+            }
+        }
+    }
+}
+
+/// Reads the router itself, so the lock screen can turn into the site without
+/// rebuilding the layer and reloading the page.
+private struct SecretHost: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        Group {
+            switch router.screen {
+            case .lock:
+                LockScreenView()
+            case .messenger:
+                TelegramWebView()
+            case .game:
+                EmptyView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .background {
+            // A SwiftUI drag gesture here steals taps from the toolbar and the
+            // back button. This recognizer only notes the touch and then fails.
+            if router.screen == .messenger {
+                IdleTouchInstaller { router.lastActivity = Date() }
             }
         }
     }

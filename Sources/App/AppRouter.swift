@@ -45,7 +45,7 @@ final class AppRouter {
     }
 
     func cancelLock() {
-        screen = .game
+        hide()
     }
 
     func didUnlock(session: VaultSession) {
@@ -58,7 +58,7 @@ final class AppRouter {
 
     func hide() {
         suppressPasswordPrompt = false
-        screen = .game
+        showGameImmediately()
     }
 
     /// Wipes the vault and the website data for this app, including the Telegram login.
@@ -68,7 +68,7 @@ final class AppRouter {
         vaultExists = false
         passwordIsSet = false
         suppressPasswordPrompt = false
-        screen = .game
+        showGameImmediately()
         await clearWebsiteData()
     }
 
@@ -89,6 +89,17 @@ final class AppRouter {
             try vault.changePassword(from: old, to: new, session: session)
         }.value
         passwordIsSet = true
+    }
+
+    /// Drops the secret screen before the next frame, with no transition.
+    /// A fade would leave the site on screen long enough for a snapshot.
+    private func showGameImmediately() {
+        SecretSurface.shared.concealImmediately()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            screen = .game
+        }
     }
 
     private func clearWebsiteData() async {

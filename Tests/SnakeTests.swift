@@ -163,5 +163,120 @@ struct SnakeTests {
         #expect(match.game.snake.count == 3)
         #expect(match.game.direction == .right)
         #expect(!match.game.snake.contains(match.game.food))
+        #expect(match.game.bonus == nil)
+        #expect(match.game.obstacles.isEmpty)
+    }
+
+    @Test func paceQuickensThenLevelsOff() {
+        let slow = SnakeGame.tickInterval(score: 0)
+        let mid = SnakeGame.tickInterval(score: 10)
+        let fast = SnakeGame.tickInterval(score: 80)
+        #expect(slow > mid)
+        #expect(mid > fast)
+        #expect(fast >= 0.10)
+    }
+
+    @Test func goldenAppleScoresThreeAndScriptedFoodStaysPlain() {
+        var bonusGame = SnakeGame(
+            snake: straight(),
+            direction: .right,
+            food: SnakePoint(row: 0, column: 0),
+            bonus: SnakePoint(row: 8, column: 9)
+        )
+        let ateBonus = bonusGame.step()
+        #expect(ateBonus)
+        #expect(bonusGame.score == SnakeGame.bonusValue)
+        #expect(bonusGame.snake.count == 4)
+        #expect(bonusGame.bonus == nil)
+        #expect(bonusGame.food == SnakePoint(row: 0, column: 0))
+
+        var plain = SnakeGame(
+            snake: straight(),
+            direction: .right,
+            food: SnakePoint(row: 8, column: 9),
+            score: 3,
+            placement: .firstEmpty
+        )
+        let ate = plain.step()
+        #expect(ate)
+        #expect(plain.score == 4)
+        #expect(plain.bonus == nil)
+        #expect(plain.obstacles.isEmpty)
+    }
+
+    @Test func aRealMatchDropsGoldAndThenRocks() {
+        var gold = SnakeGame(
+            snake: straight(),
+            direction: .right,
+            food: SnakePoint(row: 8, column: 9),
+            score: 3,
+            placement: .random
+        )
+        let ateGoldRound = gold.step()
+        #expect(ateGoldRound)
+        #expect(gold.score == 4)
+        let dropped = gold.bonus
+        #expect(dropped != nil)
+        if let dropped {
+            #expect(!gold.snake.contains(dropped))
+        }
+        #expect(gold.obstacles.isEmpty)
+
+        var rocks = SnakeGame(
+            snake: straight(),
+            direction: .right,
+            food: SnakePoint(row: 8, column: 9),
+            score: 5,
+            placement: .random
+        )
+        let ate = rocks.step()
+        #expect(ate)
+        #expect(rocks.score == 6)
+        #expect(rocks.obstacles.count == 1)
+        if let rock = rocks.obstacles.first {
+            #expect(!rocks.snake.contains(rock))
+        }
+        #expect(rocks.bonus == nil)
+    }
+
+    @Test func aRockEndsTheRun() {
+        var game = SnakeGame(
+            snake: straight(),
+            direction: .right,
+            food: SnakePoint(row: 0, column: 0),
+            obstacles: [SnakePoint(row: 8, column: 9)]
+        )
+        let moved = game.step()
+        #expect(!moved)
+        #expect(game.isGameOver)
+        #expect(game.score == 0)
+        #expect(game.snake[0] == SnakePoint(row: 8, column: 8))
+    }
+
+    @Test func goldenAppleExpiresIfIgnored() {
+        var game = SnakeGame(
+            snake: [
+                SnakePoint(row: 8, column: 2),
+                SnakePoint(row: 8, column: 1),
+                SnakePoint(row: 8, column: 0),
+            ],
+            direction: .right,
+            food: SnakePoint(row: 0, column: 5),
+            bonus: SnakePoint(row: 0, column: 0)
+        )
+        for _ in 0..<13 {
+            let moved = game.step()
+            #expect(moved)
+        }
+        game.setDirection(.up)
+        for _ in 0..<4 {
+            let moved = game.step()
+            #expect(moved)
+        }
+        #expect(game.bonus == SnakePoint(row: 0, column: 0))
+        let last = game.step()
+        #expect(last)
+        #expect(game.bonus == nil)
+        #expect(!game.isGameOver)
     }
 }

@@ -57,8 +57,8 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleName: "Змейка"
-        CFBundleDisplayName: "Змейка"
+        CFBundleName: Snake
+        CFBundleDisplayName: Snake
         CFBundleShortVersionString: "3.6.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}

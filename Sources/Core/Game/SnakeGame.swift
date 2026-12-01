@@ -42,16 +42,27 @@ public enum FoodPlacement: Sendable {
 
 public struct SnakeGame: Sendable {
     public static let size = 16
+    public static let bonusValue = 3
+    public static let bonusLifetime = 18
 
     /// Head is the first element.
     public private(set) var snake: [SnakePoint]
     public private(set) var food: SnakePoint
+    public private(set) var bonus: SnakePoint?
+    public private(set) var obstacles: [SnakePoint]
     public private(set) var direction: MoveDirection
     public private(set) var score: Int
     public private(set) var isGameOver = false
 
     private var placement: FoodPlacement
     private var queued: MoveDirection
+    private var bonusLeft: Int
+
+    /// Seconds between steps. Starts leisurely and tightens as the score climbs.
+    public static func tickInterval(score: Int) -> TimeInterval {
+        let steps = min(max(score, 0), 28)
+        return 0.30 - Double(steps) * 0.007
+    }
 
     public init(placement: FoodPlacement = .random) {
         let mid = Self.size / 2
@@ -63,6 +74,9 @@ public struct SnakeGame: Sendable {
         direction = .right
         queued = .right
         score = 0
+        bonus = nil
+        bonusLeft = 0
+        obstacles = []
         self.placement = placement
         food = Self.placeFood(avoiding: snake, placement: placement) ?? snake[0]
     }
@@ -72,7 +86,9 @@ public struct SnakeGame: Sendable {
         direction: MoveDirection,
         food: SnakePoint,
         score: Int = 0,
-        placement: FoodPlacement = .firstEmpty
+        placement: FoodPlacement = .firstEmpty,
+        bonus: SnakePoint? = nil,
+        obstacles: [SnakePoint] = []
     ) {
         self.snake = snake
         self.direction = direction
@@ -80,6 +96,9 @@ public struct SnakeGame: Sendable {
         self.food = food
         self.score = score
         self.placement = placement
+        self.bonus = bonus
+        self.bonusLeft = bonus == nil ? 0 : Self.bonusLifetime
+        self.obstacles = obstacles
     }
 
     public mutating func newGame() {
@@ -95,7 +114,7 @@ public struct SnakeGame: Sendable {
     }
 
     /// Advances one cell. Returns false when the game is already over or this
-    /// step hits a wall or the snake's own body.
+    /// step hits a wall, a rock, or the snake's own body.
     @discardableResult
     public mutating func step() -> Bool {
         guard !isGameOver, let head = snake.first else {
@@ -110,26 +129,74 @@ public struct SnakeGame: Sendable {
             isGameOver = true
             return false
         }
+        if obstacles.contains(next) {
+            isGameOver = true
+            return false
+        }
+        let eatingBonus = bonus == next
         let eating = next == food
+        let growing = eating || eatingBonus
         // The tail moves away unless this step grows, so landing on it is legal.
         let hitsBody = snake.dropLast().contains(next)
-        let hitsTail = eating && snake.last == next
+        let hitsTail = growing && snake.last == next
         if hitsBody || hitsTail {
             isGameOver = true
             return false
         }
         snake.insert(next, at: 0)
-        if eating {
+        var spawnedBonus = false
+        if eatingBonus {
+            score += Self.bonusValue
+            bonus = nil
+            bonusLeft = 0
+        } else if eating {
             score += 1
-            if let placed = Self.placeFood(avoiding: snake, placement: placement) {
+            if let placed = Self.placeFood(avoiding: blockedForFood(), placement: placement) {
                 food = placed
             } else {
                 isGameOver = true
             }
+            if !isGameOver {
+                let hadBonus = bonus != nil
+                spawnExtras()
+                spawnedBonus = !hadBonus && bonus != nil
+            }
         } else {
             snake.removeLast()
         }
+        // A bonus that just appeared keeps its full lifetime.
+        if bonus != nil, !spawnedBonus {
+            bonusLeft -= 1
+            if bonusLeft <= 0 {
+                bonus = nil
+            }
+        }
         return true
+    }
+
+    private func blockedForFood() -> [SnakePoint] {
+        var cells = snake + obstacles
+        if let bonus {
+            cells.append(bonus)
+        }
+        return cells
+    }
+
+    /// Golden apples and rocks only appear in a real match, not in scripted tests.
+    private mutating func spawnExtras() {
+        guard placement == .random else { return }
+        var blocked = Set(blockedForFood())
+        blocked.insert(food)
+        if score.isMultiple(of: 4), bonus == nil,
+           let spot = Self.placeFood(avoiding: Array(blocked), placement: .random) {
+            bonus = spot
+            bonusLeft = Self.bonusLifetime
+            blocked.insert(spot)
+        }
+        if score >= 6, score.isMultiple(of: 3), obstacles.count < 8,
+           let rock = Self.placeRock(awayFrom: snake[0], blocked: blocked) {
+            obstacles.append(rock)
+        }
     }
 
     private static func inBounds(_ point: SnakePoint) -> Bool {
@@ -154,6 +221,21 @@ public struct SnakeGame: Sendable {
         case .firstEmpty:
             return empty.first
         }
+    }
+
+    private static func placeRock(awayFrom head: SnakePoint, blocked: Set<SnakePoint>) -> SnakePoint? {
+        var far: [SnakePoint] = []
+        for row in 0..<size {
+            for column in 0..<size {
+                let point = SnakePoint(row: row, column: column)
+                if blocked.contains(point) { continue }
+                let distance = abs(point.row - head.row) + abs(point.column - head.column)
+                if distance >= 4 {
+                    far.append(point)
+                }
+            }
+        }
+        return far.randomElement()
     }
 }
 
