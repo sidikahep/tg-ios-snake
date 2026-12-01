@@ -9,6 +9,7 @@ struct GameView: View {
     @State private var play = SnakePlay()
     @State private var turnedThisDrag = false
     @State private var dragOrigin: CGPoint?
+    @State private var lastSecretAttempt = Date.distantPast
 
     var body: some View {
         VStack(spacing: 18) {
@@ -52,8 +53,6 @@ struct GameView: View {
         .ignoresSafeArea()
     }
 
-    @State private var lastSecretAttempt = Date.distantPast
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
@@ -75,29 +74,22 @@ struct GameView: View {
             HStack(spacing: 10) {
                 scoreBox("СЧЁТ", play.match.game.score, tint: play.match.game.bonus == nil ? nil : .yellow)
                 recordBox
+                Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: 420)
     }
 
-    /// The whole tile is the hold target. A clear overlay with no size was
-    /// sitting on top of the label and never received the finger.
+    /// Same size as the score chip. The hold lives on this chip only, so the
+    /// tile does not stretch across the row, and the finger still has a real frame.
     private var recordBox: some View {
-        VStack(spacing: 2) {
-            Text("РЕКОРД").font(.caption2).foregroundStyle(.secondary)
-            Text("\(play.match.best)")
-                .font(.headline.monospacedDigit())
-                .contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            GeometryReader { geo in
-                RecordHold(seconds: 5, onFire: openSecret)
-                    .frame(width: geo.size.width, height: geo.size.height)
+        scoreBox("РЕКОРД", play.match.best, tint: nil)
+            .overlay {
+                GeometryReader { geo in
+                    RecordHold(seconds: 5, onFire: openSecret)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
             }
-        }
-        .contentShape(Rectangle())
     }
 
     private func openSecret() {
@@ -202,6 +194,7 @@ private struct RecordHold: UIViewRepresentable {
 
     func makeUIView(context: Context) -> HoldSurface {
         let view = HoldSurface()
+        view.holdSeconds = seconds
         view.isUserInteractionEnabled = true
         view.backgroundColor = .clear
         let press = UILongPressGestureRecognizer(
@@ -217,11 +210,12 @@ private struct RecordHold: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: HoldSurface, context: Context) {
+        uiView.holdSeconds = seconds
         context.coordinator.onFire = onFire
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldSurface, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 180, height: 56))
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 72, height: 44))
     }
 
     @MainActor
@@ -239,22 +233,76 @@ private struct RecordHold: UIViewRepresentable {
     }
 }
 
-/// Fills the record tile and lights up the moment a finger lands, so the
-/// five-second hold is visibly underway before it opens.
+/// Compact record chip. A finger lights the tile and fills a bar along its
+/// bottom; letting go early clears the bar.
 private final class HoldSurface: UIView {
+    var holdSeconds: TimeInterval = 5
+    private let fill = CALayer()
+    private var pressing = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        clipsToBounds = true
+        layer.cornerRadius = 10
+        fill.backgroundColor = UIColor(red: 0.20, green: 0.62, blue: 0.32, alpha: 0.9).cgColor
+        fill.anchorPoint = CGPoint(x: 0, y: 1)
+        layer.addSublayer(fill)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !pressing else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.position = CGPoint(x: 0, y: bounds.height)
+        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
+        CATransaction.commit()
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
-        backgroundColor = UIColor.white.withAlphaComponent(0.22)
+        pressing = true
+        backgroundColor = UIColor.white.withAlphaComponent(0.18)
+        let width = bounds.width
+        fill.removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.position = CGPoint(x: 0, y: bounds.height)
+        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
+        CATransaction.commit()
+        let grow = CABasicAnimation(keyPath: "bounds.size.width")
+        grow.fromValue = 0
+        grow.toValue = width
+        grow.duration = holdSeconds
+        grow.timingFunction = CAMediaTimingFunction(name: .linear)
+        grow.fillMode = .forwards
+        grow.isRemovedOnCompletion = false
+        fill.add(grow, forKey: "hold")
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesEnded(touches, with: event)
-        backgroundColor = .clear
+        clearHold()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesCancelled(touches, with: event)
+        clearHold()
+    }
+
+    private func clearHold() {
+        pressing = false
         backgroundColor = .clear
+        fill.removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
+        CATransaction.commit()
     }
 }
 
