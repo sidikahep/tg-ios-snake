@@ -11,25 +11,14 @@ struct RootView: View {
         screens
             .task(id: router.screen) { await autoLockLoop() }
             .onChange(of: scenePhase) { _, phase in
-                switch phase {
-                case .active:
-                    router.unmaskAfterSystemUI()
-                case .inactive:
-                    // A system alert, permission prompt, file picker or the app
-                    // switcher is taking over. Mask the secret for the snapshot
-                    // but keep its page and sheets alive.
-                    router.maskForSystemUI()
-                case .background:
-                    router.conceal(for: .background)
-                @unknown default:
+                // scenePhase can update after the app-switcher snapshot.
+                // willResignActive below closes the site earlier than that.
+                if CapturePolicy.concealsWhenInactive(phase == .active) {
                     router.conceal(for: .inactiveScene)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                router.maskForSystemUI()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                router.unmaskAfterSystemUI()
+                router.conceal(for: .resignActive)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                 router.conceal(for: .background)

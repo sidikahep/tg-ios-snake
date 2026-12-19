@@ -16,14 +16,6 @@ final class SecretSurface {
     func reveal() {
         controller?.reveal()
     }
-
-    func maskForSystemUI() {
-        controller?.mask()
-    }
-
-    func unmask() {
-        controller?.unmask()
-    }
 }
 
 /// Puts the lock screen and the site in one layer that can be removed in the
@@ -82,7 +74,6 @@ final class SecretOverlayController: UIViewController {
     private var canvas: UIView?
     private var didEmbed = false
     private var shielded = false
-    private var masked = false
     private var layoutPasses = 0
     private var layingOut = false
     private(set) var isConcealed = false
@@ -116,12 +107,6 @@ final class SecretOverlayController: UIViewController {
         embedIfNeeded()
         guard !isConcealed else {
             applyConcealed(includingPresented: false)
-            return
-        }
-        guard !masked else {
-            view.alpha = 0
-            view.isHidden = true
-            host.view.alpha = 0
             return
         }
         guard shielded, let canvas else {
@@ -164,7 +149,6 @@ final class SecretOverlayController: UIViewController {
     /// Blanking is only for leaving the app or a capture. Hide keeps the page.
     func conceal(blankPage: Bool) {
         let wasConcealed = isConcealed
-        masked = false
         let animationsWereEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(animationsWereEnabled) }
@@ -188,44 +172,10 @@ final class SecretOverlayController: UIViewController {
     func reveal() {
         guard isConcealed else { return }
         isConcealed = false
-        masked = false
         view.isHidden = false
         view.alpha = 1
         host.view.alpha = 0
         resumeWebContent(in: view)
-        if let root = view.window?.rootViewController {
-            restorePresentedChain(from: root)
-        }
-        view.setNeedsLayout()
-        view.layoutIfNeeded()
-    }
-
-    /// Hides the layer for a system alert, a permission prompt or the app
-    /// switcher without dropping the page or dismissing sheets. Returning to
-    /// the active scene brings the same page back.
-    func mask() {
-        guard !isConcealed, !masked else { return }
-        masked = true
-        let animationsWereEnabled = UIView.areAnimationsEnabled
-        UIView.setAnimationsEnabled(false)
-        defer { UIView.setAnimationsEnabled(animationsWereEnabled) }
-        view.alpha = 0
-        view.isHidden = true
-        host.view.alpha = 0
-        if let root = view.window?.rootViewController {
-            hidePresentedChain(from: root)
-        }
-        view.window?.windowScene?.windows.forEach { $0.endEditing(true) }
-        view.window?.layoutIfNeeded()
-        CATransaction.flush()
-    }
-
-    func unmask() {
-        guard masked, !isConcealed else { return }
-        masked = false
-        view.isHidden = false
-        view.alpha = 1
-        host.view.alpha = 0
         if let root = view.window?.rootViewController {
             restorePresentedChain(from: root)
         }
@@ -243,7 +193,7 @@ final class SecretOverlayController: UIViewController {
     }
 
     private func revealContent() {
-        guard !isConcealed, !masked else { return }
+        guard !isConcealed else { return }
         host.view.alpha = 1
     }
 

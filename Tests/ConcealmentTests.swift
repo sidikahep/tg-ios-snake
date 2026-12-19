@@ -184,52 +184,57 @@ struct ConcealmentTests {
         }
     }
 
-    @Test func systemDialogMaskHidesTemporarilyAndRestoresWithoutReload() {
-        var state = SecretLayerState()
-        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
-        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
-        #expect(state.isVisible)
+    @Test func appSwitcherSwipeResignActiveClosesToGameAndBlanksPage() {
+        for trigger in [ConcealTrigger.resignActive, .inactiveScene, .background] {
+            var state = SecretLayerState()
+            state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+            state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+            #expect(state.isVisible)
 
-        state = Concealment.transition(state, on: .maskForSystemUI)
-        #expect(!state.isVisible)
-        #expect(state.masked)
-        #expect(state.screen == .messenger)
-        #expect(state.pageWarm)
+            // Swiping up to the app switcher fires resignActive/inactiveScene.
+            // Coming straight back to the app must land on Snake, never Telegram.
+            state = Concealment.transition(state, on: .conceal(trigger))
+            #expect(!state.isVisible)
+            #expect(state.screen == .game)
+            #expect(!state.pageWarm)
+            #expect(!state.mounted)
 
-        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: false))
-        #expect(state.isVisible)
-        #expect(!state.masked)
-        #expect(state.screen == .messenger)
-        #expect(state.pageWarm)
+            // Becoming active again keeps Snake on screen.
+            state = Concealment.transition(state, on: .conceal(.activeScene))
+            #expect(!state.isVisible)
+            #expect(state.screen == .game)
+            #expect(!state.mounted)
+        }
     }
 
-    @Test func systemDialogMaskFollowedByBackgroundBlanksAndDoesNotUnmaskOnReturn() {
+    @Test func appSwitcherSwipeWhileOnLockScreenClosesLockToGame() {
         var state = SecretLayerState()
         state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
-        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        #expect(state.screen == .lock)
+        #expect(state.isVisible)
 
-        state = Concealment.transition(state, on: .maskForSystemUI)
+        state = Concealment.transition(state, on: .conceal(.resignActive))
         #expect(!state.isVisible)
-        state = Concealment.transition(state, on: .conceal(.background))
-        #expect(!state.isVisible)
-        #expect(!state.masked)
-        #expect(!state.pageWarm)
+        #expect(state.screen == .game)
         #expect(!state.mounted)
 
-        // Returning to foreground must stay on Snake, never unmasking Telegram.
-        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: false))
+        // Late unlock after resignActive must be ignored.
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
         #expect(!state.isVisible)
         #expect(state.screen == .game)
         #expect(!state.mounted)
     }
 
-    @Test func recordingStartedWhileMaskedClosesToGameOnUnmask() {
+    @Test func appSwitcherFollowedByBackgroundAndReturnStaysOnGame() {
         var state = SecretLayerState()
-        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
-        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
-        state = Concealment.transition(state, on: .maskForSystemUI)
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: false, isCaptured: false))
+        #expect(state.isVisible)
 
-        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: true))
+        state = Concealment.transition(state, on: .conceal(.resignActive))
+        state = Concealment.transition(state, on: .conceal(.inactiveScene))
+        state = Concealment.transition(state, on: .conceal(.background))
+        state = Concealment.transition(state, on: .conceal(.activeScene))
+
         #expect(!state.isVisible)
         #expect(state.screen == .game)
         #expect(!state.pageWarm)

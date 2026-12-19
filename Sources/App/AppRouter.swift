@@ -14,9 +14,6 @@ final class AppRouter {
     var session: VaultSession?
     /// Monotonic uptime of the last touch or screen entry.
     var lastActivity = ProcessInfo.processInfo.systemUptime
-    /// Set while a transient system UI (permission alert, Control Center,
-    /// app switcher) hides the secret without unloading it.
-    private var maskedForSystemUI = false
     /// Mirrors `vault.exists` so the lock screen reacts to setup and to a reset.
     var vaultExists: Bool
     /// Mirrors `vault.hasPassword`. The password sheet watches this.
@@ -55,7 +52,6 @@ final class AppRouter {
     func enterSecret() {
         // The five-minute clock starts when the secret opens, not at launch.
         lastActivity = ProcessInfo.processInfo.systemUptime
-        maskedForSystemUI = false
         secretLayerMounted = true
         switch SecretEntry.destination(hasPassword: vault.hasPassword) {
         case .lock:
@@ -84,7 +80,6 @@ final class AppRouter {
     func didUnlock(session: VaultSession) {
         self.session = session
         lastActivity = ProcessInfo.processInfo.systemUptime
-        maskedForSystemUI = false
         vaultExists = true
         passwordIsSet = session.isPasswordProtected
         pageIsWarm = true
@@ -108,32 +103,9 @@ final class AppRouter {
         conceal(for: .hideButton)
     }
 
-    /// Hides the secret while the app is inactive: a permission prompt, a file
-    /// picker, Control Center or the app switcher snapshot. The page and any
-    /// sheet stay alive, so Telegram is not reset by a system dialog.
-    func maskForSystemUI() {
-        guard screen != .game else { return }
-        maskedForSystemUI = true
-        SecretSurface.shared.maskForSystemUI()
-    }
-
-    /// Returns from a transient inactive state. If the app actually went to the
-    /// background, `conceal(for: .background)` has already cleared this flag.
-    func unmaskAfterSystemUI() {
-        guard maskedForSystemUI else { return }
-        maskedForSystemUI = false
-        guard screen != .game else { return }
-        guard !CapturePolicy.hidesMessenger(isCaptured: screenIsCaptured, didTakeScreenshot: false) else {
-            conceal(for: .recordingOn)
-            return
-        }
-        SecretSurface.shared.unmask()
-    }
-
     /// Returns to the game. Hide keeps the loaded page; leaving the app blanks it.
     func conceal(for trigger: ConcealTrigger) {
         let blank = Concealment.pageRetention(for: trigger) == .blank
-        maskedForSystemUI = false
         suppressPasswordPrompt = false
         if blank {
             // Drop any unlocked session when leaving the app or on capture.
@@ -155,7 +127,6 @@ final class AppRouter {
 
     /// Wipes the vault and the website data for this app, including the Telegram login.
     func resetVault() async {
-        maskedForSystemUI = false
         session = nil
         vault.reset()
         vaultExists = false

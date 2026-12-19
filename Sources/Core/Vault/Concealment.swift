@@ -30,15 +30,14 @@ public struct ConcealSnapshot: Equatable, Sendable {
     }
 }
 
-/// Full hide/mask/reveal state of the secret layer so every transition sequence
-/// (Hide -> reopen, Hide -> background, mask -> background, mask -> active,
-/// mask -> recording, cancel lock, idle, screenshot) can be verified in Core.
+/// Full hide/reveal state of the secret layer so every transition sequence
+/// (Hide -> reopen, Hide -> background/resignActive/inactiveScene,
+/// cancel lock, idle, screenshot, recording) can be verified in Core.
 public struct SecretLayerState: Equatable, Sendable {
     public var screen: CoverScreen
     public var mounted: Bool
     public var pageWarm: Bool
     public var concealed: Bool
-    public var masked: Bool
     public var promptSuppressed: Bool
     public var showsPasswordPrompt: Bool
 
@@ -47,7 +46,6 @@ public struct SecretLayerState: Equatable, Sendable {
         mounted: Bool = false,
         pageWarm: Bool = false,
         concealed: Bool = false,
-        masked: Bool = false,
         promptSuppressed: Bool = false,
         showsPasswordPrompt: Bool = false
     ) {
@@ -55,14 +53,13 @@ public struct SecretLayerState: Equatable, Sendable {
         self.mounted = mounted
         self.pageWarm = pageWarm
         self.concealed = concealed
-        self.masked = masked
         self.promptSuppressed = promptSuppressed
         self.showsPasswordPrompt = showsPasswordPrompt
     }
 
     /// True only when secret content (lock or Telegram) is actually visible on screen.
     public var isVisible: Bool {
-        mounted && screen != .game && !concealed && !masked
+        mounted && screen != .game && !concealed
     }
 }
 
@@ -70,8 +67,6 @@ public enum SecretLayerEvent: Equatable, Sendable {
     case enterSecret(hasPassword: Bool, isCaptured: Bool)
     case unlock(hasPassword: Bool, isCaptured: Bool)
     case dismissPasswordPrompt
-    case maskForSystemUI
-    case unmaskAfterSystemUI(isCaptured: Bool)
     case conceal(ConcealTrigger, idleSeconds: TimeInterval = 0)
     case resetVault
 }
@@ -100,7 +95,6 @@ public enum Concealment {
         var next = state
         switch event {
         case .enterSecret(let hasPassword, let isCaptured):
-            next.masked = false
             next.mounted = true
             switch SecretEntry.destination(hasPassword: hasPassword) {
             case .lock:
@@ -119,7 +113,6 @@ public enum Concealment {
 
         case .unlock(let hasPassword, let isCaptured):
             guard next.screen == .lock else { return next }
-            next.masked = false
             next.mounted = true
             next.pageWarm = true
             next.screen = .messenger
@@ -135,26 +128,11 @@ public enum Concealment {
             next.showsPasswordPrompt = false
             return next
 
-        case .maskForSystemUI:
-            guard next.screen != .game, !next.concealed else { return next }
-            next.masked = true
-            return next
-
-        case .unmaskAfterSystemUI(let isCaptured):
-            guard next.masked else { return next }
-            next.masked = false
-            guard next.screen != .game else { return next }
-            if CapturePolicy.hidesMessenger(isCaptured: isCaptured, didTakeScreenshot: false) {
-                return transition(next, on: .conceal(.recordingOn))
-            }
-            return next
-
         case .conceal(let trigger, let idleSeconds):
             guard shouldHide(trigger, from: next.screen, idleSeconds: idleSeconds) else {
                 return next
             }
             let blank = pageRetention(for: trigger) == .blank
-            next.masked = false
             next.promptSuppressed = false
             next.showsPasswordPrompt = false
             next.screen = .game
@@ -173,7 +151,6 @@ public enum Concealment {
                 mounted: false,
                 pageWarm: false,
                 concealed: true,
-                masked: false,
                 promptSuppressed: false,
                 showsPasswordPrompt: false
             )

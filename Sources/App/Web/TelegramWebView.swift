@@ -41,6 +41,10 @@ final class TelegramBrowser {
         webView.load(URLRequest(url: client.url))
     }
 
+    func syncClient(_ client: TelegramWebClient) {
+        activeClient = client
+    }
+
     func reload() {
         errorMessage = nil
         isLoading = true
@@ -105,7 +109,10 @@ struct TelegramWebView: View {
                 }
         }
         .onAppear {
-            browser.switchClient(to: router.webClient)
+            // Do not call switchClient here: makeUIView already loaded
+            // `router.webClient`, and re-running switchClient on reappear
+            // would trigger a redundant reload.
+            browser.syncClient(router.webClient)
         }
         .onChange(of: router.webClient) { _, next in
             browser.switchClient(to: next)
@@ -443,6 +450,11 @@ private struct TelegramPage: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            let address = webView.url?.absoluteString ?? ""
+            if address.isEmpty || address == "about:blank" {
+                browser.isLoading = false
+                return
+            }
             browser.errorMessage = nil
             browser.isLoading = true
             webView.reload()
