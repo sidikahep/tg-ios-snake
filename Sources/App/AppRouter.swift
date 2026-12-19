@@ -101,7 +101,7 @@ final class AppRouter {
     private var screenIsCaptured: Bool {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .contains { $0.traitCollection.sceneCaptureState == .active }
+            .contains { $0.screen.isCaptured }
     }
 
     func hide() {

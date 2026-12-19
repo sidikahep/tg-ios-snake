@@ -6,16 +6,10 @@ import PuzzleBoxCore
 struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.sceneCaptureState) private var sceneCaptureState
 
     var body: some View {
         screens
             .task(id: router.screen) { await autoLockLoop() }
-            .onChange(of: sceneCaptureState) { _, captureState in
-                if CapturePolicy.hidesMessenger(isCaptured: captureState == .active, didTakeScreenshot: false) {
-                    router.conceal(for: .recordingOn)
-                }
-            }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
@@ -42,6 +36,12 @@ struct RootView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
                 router.conceal(for: .terminate)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
+                let captured = (note.object as? UIScreen)?.isCaptured ?? false
+                if CapturePolicy.hidesMessenger(isCaptured: captured, didTakeScreenshot: false) {
+                    router.conceal(for: .recordingOn)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
                 if CapturePolicy.hidesMessenger(isCaptured: false, didTakeScreenshot: true) {

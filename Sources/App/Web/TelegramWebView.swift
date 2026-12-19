@@ -260,7 +260,7 @@ private struct TelegramPage: UIViewRepresentable {
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
         ) {
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
             let route = TelegramWeb.route(
@@ -288,7 +288,7 @@ private struct TelegramPage: UIViewRepresentable {
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationResponse: WKNavigationResponse,
-            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void
         ) {
             if navigationResponse.canShowMIMEType {
                 decisionHandler(.allow)
@@ -309,7 +309,7 @@ private struct TelegramPage: UIViewRepresentable {
             _ download: WKDownload,
             decideDestinationUsing response: URLResponse,
             suggestedFilename: String,
-            completionHandler: @escaping (URL?) -> Void
+            completionHandler: @escaping @MainActor @Sendable (URL?) -> Void
         ) {
             let filename = TelegramWeb.sanitizedFilename(suggestedFilename)
             let directory = FileManager.default.temporaryDirectory
@@ -343,7 +343,7 @@ private struct TelegramPage: UIViewRepresentable {
             requestMediaCapturePermissionFor origin: WKSecurityOrigin,
             initiatedByFrame frame: WKFrameInfo,
             type: WKMediaCaptureType,
-            decisionHandler: @escaping (WKPermissionDecision) -> Void
+            decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
         ) {
             decisionHandler(TelegramWeb.isTrusted(host: origin.host) ? .grant : .deny)
         }
@@ -352,7 +352,7 @@ private struct TelegramPage: UIViewRepresentable {
             _ webView: WKWebView,
             runJavaScriptAlertPanelWithMessage message: String,
             initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping () -> Void
+            completionHandler: @escaping @MainActor @Sendable () -> Void
         ) {
             guard let presenter = topPresenter(from: webView) else {
                 completionHandler()
@@ -369,7 +369,7 @@ private struct TelegramPage: UIViewRepresentable {
             _ webView: WKWebView,
             runJavaScriptConfirmPanelWithMessage message: String,
             initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping (Bool) -> Void
+            completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
         ) {
             guard let presenter = topPresenter(from: webView) else {
                 completionHandler(false)
@@ -390,7 +390,7 @@ private struct TelegramPage: UIViewRepresentable {
             runJavaScriptTextInputPanelWithPrompt prompt: String,
             defaultText: String?,
             initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping (String?) -> Void
+            completionHandler: @escaping @MainActor @Sendable (String?) -> Void
         ) {
             guard let presenter = topPresenter(from: webView) else {
                 completionHandler(nil)
@@ -526,7 +526,7 @@ private struct TelegramPopupPage: UIViewRepresentable {
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
         ) {
             guard let scheme = navigationAction.request.url?.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" || scheme == "about" else {
