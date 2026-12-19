@@ -71,7 +71,7 @@ struct TelegramWebView: View {
     @State private var browser = TelegramBrowser(client: TelegramWeb.defaultClient)
 
     private var asksForPassword: Bool {
-        !router.passwordIsSet && !router.suppressPasswordPrompt
+        router.screen == .messenger && !router.passwordIsSet && !router.suppressPasswordPrompt
     }
 
     var body: some View {
@@ -109,6 +109,13 @@ struct TelegramWebView: View {
         }
         .onChange(of: router.webClient) { _, next in
             browser.switchClient(to: next)
+        }
+        .onChange(of: router.screen) { _, next in
+            if next != .messenger {
+                showSettings = false
+                browser.activePopup = nil
+                browser.clearDownloadedFile()
+            }
         }
         .sheet(isPresented: Binding(
             get: { asksForPassword },

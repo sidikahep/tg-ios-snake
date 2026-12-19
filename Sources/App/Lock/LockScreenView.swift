@@ -73,9 +73,13 @@ struct LockScreenView: View {
                 let session = try await Task.detached {
                     try vault.unlock(password: pw)
                 }.value
+                busy = false
+                password = ""
+                guard router.screen == .lock else { return }
                 router.didUnlock(session: session)
             } catch {
                 busy = false
+                guard router.screen == .lock else { return }
                 self.error = error.localizedDescription
                 withAnimation(.default) { shake = true }
                 try? await Task.sleep(for: .seconds(1), clock: .continuous)

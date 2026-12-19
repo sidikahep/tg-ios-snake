@@ -128,4 +128,158 @@ struct ConcealmentTests {
         #expect(Concealment.pollDelay(idleSeconds: 301) == 1)
         #expect(Concealment.pollDelay(idleSeconds: 300) == 1)
     }
+
+    @Test func hideButtonKeepsWarmPageButHidesScreenAndPromptAndReopensCleanly() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: false, isCaptured: false))
+        #expect(state.isVisible)
+        #expect(state.screen == .messenger)
+        #expect(state.showsPasswordPrompt)
+
+        state = Concealment.transition(state, on: .conceal(.hideButton))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(state.concealed)
+        #expect(state.pageWarm)
+        #expect(state.mounted)
+        #expect(!state.showsPasswordPrompt)
+
+        // Re-entering after Hide restores the warm page without losing concealment invariants.
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: false, isCaptured: false))
+        #expect(state.isVisible)
+        #expect(state.screen == .messenger)
+        #expect(state.showsPasswordPrompt)
+    }
+
+    @Test func hideThenBackgroundWipesWarmPageAndUnmountsOverlay() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        #expect(state.isVisible)
+
+        state = Concealment.transition(state, on: .conceal(.hideButton))
+        #expect(!state.isVisible)
+        #expect(state.pageWarm)
+        #expect(state.mounted)
+
+        // Going to background even AFTER Hide must blank the hidden warm page.
+        state = Concealment.transition(state, on: .conceal(.background))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(!state.pageWarm)
+        #expect(!state.mounted)
+    }
+
+    @Test func hideThenScreenshotOrRecordingWipesWarmPage() {
+        for trigger in [ConcealTrigger.screenshot, .recordingOn, .terminate] {
+            var state = SecretLayerState()
+            state = Concealment.transition(state, on: .enterSecret(hasPassword: false, isCaptured: false))
+            state = Concealment.transition(state, on: .conceal(.hideButton))
+            #expect(state.pageWarm)
+
+            state = Concealment.transition(state, on: .conceal(trigger))
+            #expect(!state.isVisible)
+            #expect(!state.pageWarm)
+            #expect(!state.mounted)
+        }
+    }
+
+    @Test func systemDialogMaskHidesTemporarilyAndRestoresWithoutReload() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        #expect(state.isVisible)
+
+        state = Concealment.transition(state, on: .maskForSystemUI)
+        #expect(!state.isVisible)
+        #expect(state.masked)
+        #expect(state.screen == .messenger)
+        #expect(state.pageWarm)
+
+        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: false))
+        #expect(state.isVisible)
+        #expect(!state.masked)
+        #expect(state.screen == .messenger)
+        #expect(state.pageWarm)
+    }
+
+    @Test func systemDialogMaskFollowedByBackgroundBlanksAndDoesNotUnmaskOnReturn() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+
+        state = Concealment.transition(state, on: .maskForSystemUI)
+        #expect(!state.isVisible)
+        state = Concealment.transition(state, on: .conceal(.background))
+        #expect(!state.isVisible)
+        #expect(!state.masked)
+        #expect(!state.pageWarm)
+        #expect(!state.mounted)
+
+        // Returning to foreground must stay on Snake, never unmasking Telegram.
+        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: false))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(!state.mounted)
+    }
+
+    @Test func recordingStartedWhileMaskedClosesToGameOnUnmask() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .maskForSystemUI)
+
+        state = Concealment.transition(state, on: .unmaskAfterSystemUI(isCaptured: true))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(!state.pageWarm)
+        #expect(!state.mounted)
+    }
+
+    @Test func cancelOnColdLockUnmountsOverlayAndLateUnlockIsIgnored() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        #expect(state.screen == .lock)
+        #expect(state.isVisible)
+
+        state = Concealment.transition(state, on: .conceal(.cancel))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(!state.pageWarm)
+        #expect(!state.mounted)
+
+        // A slow PBKDF2 unlock finishing after Cancel/background must not reopen Telegram.
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(!state.pageWarm)
+        #expect(!state.mounted)
+    }
+
+    @Test func enterSecretWhileScreenIsCapturedImmediatelyConceals() {
+        for hasPassword in [false, true] {
+            var state = SecretLayerState()
+            state = Concealment.transition(state, on: .enterSecret(hasPassword: hasPassword, isCaptured: true))
+            #expect(!state.isVisible)
+            #expect(state.screen == .game)
+            #expect(!state.pageWarm)
+            #expect(!state.mounted)
+        }
+    }
+
+    @Test func idleAfterPasswordSetReturnsToGameAndNextEntryRequiresLock() {
+        var state = SecretLayerState()
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .unlock(hasPassword: true, isCaptured: false))
+        state = Concealment.transition(state, on: .conceal(.idle, idleSeconds: 301))
+        #expect(!state.isVisible)
+        #expect(state.screen == .game)
+        #expect(state.pageWarm)
+
+        // Next entry must stop at lock, not jump straight into messenger.
+        state = Concealment.transition(state, on: .enterSecret(hasPassword: true, isCaptured: false))
+        #expect(state.screen == .lock)
+        #expect(state.isVisible)
+        #expect(!state.showsPasswordPrompt)
+    }
 }

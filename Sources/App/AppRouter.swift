@@ -135,6 +135,10 @@ final class AppRouter {
         let blank = Concealment.pageRetention(for: trigger) == .blank
         maskedForSystemUI = false
         suppressPasswordPrompt = false
+        if blank {
+            // Drop any unlocked session when leaving the app or on capture.
+            session = nil
+        }
         showGameImmediately(blankPage: blank)
         if blank {
             pageIsWarm = false
@@ -142,6 +146,10 @@ final class AppRouter {
             let downloads = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tg-downloads", isDirectory: true)
             try? FileManager.default.removeItem(at: downloads)
+        } else if !pageIsWarm {
+            // Cancelling the lock screen before Telegram was ever loaded leaves
+            // nothing warm to keep, so unmount the overlay completely.
+            secretLayerMounted = false
         }
     }
 

@@ -118,6 +118,12 @@ final class SecretOverlayController: UIViewController {
             applyConcealed(includingPresented: false)
             return
         }
+        guard !masked else {
+            view.alpha = 0
+            view.isHidden = true
+            host.view.alpha = 0
+            return
+        }
         guard shielded, let canvas else {
             if didEmbed { revealContent() }
             return
@@ -182,6 +188,7 @@ final class SecretOverlayController: UIViewController {
     func reveal() {
         guard isConcealed else { return }
         isConcealed = false
+        masked = false
         view.isHidden = false
         view.alpha = 1
         host.view.alpha = 0
@@ -189,6 +196,7 @@ final class SecretOverlayController: UIViewController {
         if let root = view.window?.rootViewController {
             restorePresentedChain(from: root)
         }
+        view.setNeedsLayout()
         view.layoutIfNeeded()
     }
 
@@ -207,6 +215,7 @@ final class SecretOverlayController: UIViewController {
         if let root = view.window?.rootViewController {
             hidePresentedChain(from: root)
         }
+        view.window?.windowScene?.windows.forEach { $0.endEditing(true) }
         view.window?.layoutIfNeeded()
         CATransaction.flush()
     }
@@ -216,10 +225,11 @@ final class SecretOverlayController: UIViewController {
         masked = false
         view.isHidden = false
         view.alpha = 1
-        host.view.alpha = 1
+        host.view.alpha = 0
         if let root = view.window?.rootViewController {
             restorePresentedChain(from: root)
         }
+        view.setNeedsLayout()
         view.layoutIfNeeded()
     }
 
@@ -233,7 +243,7 @@ final class SecretOverlayController: UIViewController {
     }
 
     private func revealContent() {
-        guard !isConcealed else { return }
+        guard !isConcealed, !masked else { return }
         host.view.alpha = 1
     }
 
