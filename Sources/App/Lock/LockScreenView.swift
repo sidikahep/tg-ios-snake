@@ -19,6 +19,9 @@ struct LockScreenView: View {
             SecureField("Пароль", text: $password)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 260)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textContentType(.password)
                 .onSubmit(submit)
             if let error {
                 Text(error)
@@ -75,7 +78,7 @@ struct LockScreenView: View {
                 busy = false
                 self.error = error.localizedDescription
                 withAnimation(.default) { shake = true }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(for: .seconds(1), clock: .continuous)
                 withAnimation(.default) { shake = false }
             }
         }

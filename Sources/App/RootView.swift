@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UIKit
 import PuzzleBoxCore
@@ -5,31 +6,42 @@ import PuzzleBoxCore
 struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.sceneCaptureState) private var sceneCaptureState
 
     var body: some View {
         screens
-            .task { await autoLockLoop() }
+            .task(id: router.screen) { await autoLockLoop() }
+            .onChange(of: sceneCaptureState) { _, captureState in
+                if CapturePolicy.hidesMessenger(isCaptured: captureState == .active, didTakeScreenshot: false) {
+                    router.conceal(for: .recordingOn)
+                }
+            }
             .onChange(of: scenePhase) { _, phase in
-                // scenePhase can update after the app-switcher snapshot.
-                // willResignActive below closes the site earlier than that.
-                if CapturePolicy.concealsWhenInactive(phase == .active) {
+                switch phase {
+                case .active:
+                    router.unmaskAfterSystemUI()
+                case .inactive:
+                    // A system alert, permission prompt, file picker or the app
+                    // switcher is taking over. Mask the secret for the snapshot
+                    // but keep its page and sheets alive.
+                    router.maskForSystemUI()
+                case .background:
+                    router.conceal(for: .background)
+                @unknown default:
                     router.conceal(for: .inactiveScene)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                router.conceal(for: .resignActive)
+                router.maskForSystemUI()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                router.unmaskAfterSystemUI()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                 router.conceal(for: .background)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
                 router.conceal(for: .terminate)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
-                let captured = (note.object as? UIScreen)?.isCaptured ?? false
-                if CapturePolicy.hidesMessenger(isCaptured: captured, didTakeScreenshot: false) {
-                    router.conceal(for: .recordingOn)
-                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
                 if CapturePolicy.hidesMessenger(isCaptured: false, didTakeScreenshot: true) {
@@ -59,19 +71,21 @@ struct RootView: View {
     }
 
     private func autoLockLoop() async {
+        guard router.screen != .game else { return }
         while !Task.isCancelled {
             let cover: CoverScreen
             switch router.screen {
-            case .game: cover = .game
+            case .game: return
             case .lock: cover = .lock
             case .messenger: cover = .messenger
             }
-            let idle = Date().timeIntervalSince(router.lastActivity)
+            let idle = ProcessInfo.processInfo.systemUptime - router.lastActivity
             if Concealment.shouldHide(.idle, from: cover, idleSeconds: idle) {
                 router.conceal(for: .idle)
+                return
             }
             let delay = Concealment.pollDelay(idleSeconds: idle)
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(delay), clock: .continuous)
         }
     }
 }
@@ -99,7 +113,7 @@ private struct SecretHost: View {
             // A SwiftUI drag gesture here steals taps from the toolbar and the
             // back button. This recognizer only notes the touch and then fails.
             if router.screen != .game {
-                IdleTouchInstaller { router.lastActivity = Date() }
+                IdleTouchInstaller { router.lastActivity = ProcessInfo.processInfo.systemUptime }
             }
         }
     }

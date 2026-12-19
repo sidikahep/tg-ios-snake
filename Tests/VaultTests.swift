@@ -205,4 +205,46 @@ struct VaultTests {
             try vault.openWithoutPassword()
         }
     }
+
+    @Test func passwordWithEmbeddedNulIsNotTruncated() throws {
+        let vault = makeVault()
+        defer { cleanup(vault) }
+        _ = try vault.setup(password: "secret\0one")
+        #expect(throws: VaultError.self) {
+            try vault.unlock(password: "secret\0two")
+        }
+        let unlocked = try vault.unlock(password: "secret\0one")
+        #expect(!unlocked.contents.dbKeyBase64.isEmpty)
+    }
+
+    @Test func passwordFileStoresKdfParameters() throws {
+        let vault = makeVault()
+        defer { cleanup(vault) }
+        _ = try vault.setup(password: "secret123")
+        let data = try Data(contentsOf: vault.fileURL)
+        #expect(data.prefix(4) == Data("PBX2".utf8))
+        let stored = data.subdata(in: 4..<8).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        #expect(stored == 10_000)
+    }
+
+    @Test func unlockUsesIterationsFromTheFile() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let writer = PasswordVault(directory: directory, iterations: 10_000, keyStore: MemoryVaultKeyStore())
+        let session = try writer.setup(password: "secret123")
+        let reader = PasswordVault(directory: directory, iterations: 1_000, keyStore: MemoryVaultKeyStore())
+        let unlocked = try reader.unlock(password: "secret123")
+        #expect(unlocked.contents.dbKeyBase64 == session.contents.dbKeyBase64)
+    }
+
+    @Test func resetRemovesEverythingInTheVaultDirectory() throws {
+        let vault = makeVault()
+        defer { cleanup(vault) }
+        _ = try vault.setup(password: "secret123")
+        let stray = vault.directory.appendingPathComponent("stray.bin")
+        try Data("x".utf8).write(to: stray)
+        vault.reset()
+        #expect(!FileManager.default.fileExists(atPath: vault.directory.path))
+    }
 }

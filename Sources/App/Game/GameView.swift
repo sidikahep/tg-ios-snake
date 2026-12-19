@@ -9,7 +9,7 @@ struct GameView: View {
     @State private var play = SnakePlay()
     @State private var turnedThisDrag = false
     @State private var dragOrigin: CGPoint?
-    @State private var lastSecretAttempt = Date.distantPast
+    @State private var lastSecretAttempt: TimeInterval = -10
     @State private var recordFrame = TouchRect(x: 0, y: 0, width: 0, height: 0)
 
     var body: some View {
@@ -108,9 +108,10 @@ struct GameView: View {
                 } label: {
                     Image(systemName: play.isRunning ? "pause.fill" : "play.fill")
                 }
-                .buttonStyle(.bordered)
+                .accessibilityLabel(play.isRunning ? "Пауза" : "Продолжить")
+                .buttonStyle(.glass)
                 Button("Заново") { play.restart() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
             }
             .simultaneousGesture(playSwipe)
             HStack(spacing: 10) {
@@ -144,8 +145,8 @@ struct GameView: View {
     }
 
     private func openSecret() {
-        let now = Date()
-        guard now.timeIntervalSince(lastSecretAttempt) > 1 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastSecretAttempt > 1 else { return }
         lastSecretAttempt = now
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         router.enterSecret()
@@ -163,7 +164,7 @@ struct GameView: View {
         .padding(.vertical, 6)
         .frame(minWidth: 58)
         .fixedSize(horizontal: true, vertical: false)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var board: some View {
@@ -216,7 +217,7 @@ struct GameView: View {
                         .foregroundStyle(Color(red: 0.16, green: 0.55, blue: 0.28))
                 }
                 Button("Ещё раз") { play.restart() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .tint(Color(red: 0.18, green: 0.55, blue: 0.28))
                     .padding(.top, 6)
             }
@@ -473,26 +474,33 @@ private struct SnakeBoard: View {
 @MainActor
 @Observable
 final class SnakePlay {
+    static let bestScoreKey = "bestScore"
+
     var match: SnakeMatch
     var previousSnake: [SnakePoint]
     var isRunning = false
     var didBeatRecord = false
     private var loop: Task<Void, Never>?
     private var wantsRun = false
-    private var hurryDeadline: Date?
-    private var stepStarted = Date()
+    private var hurryDeadline: TimeInterval?
+    private var stepStarted: TimeInterval = ProcessInfo.processInfo.systemUptime
     private var interval: TimeInterval = SnakeGame.tickInterval(score: 0)
 
+    private static func now() -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime
+    }
+
     init() {
-        let best = UserDefaults.standard.integer(forKey: "bestScore")
+        let best = UserDefaults.standard.integer(forKey: Self.bestScoreKey)
         let opened = SnakeMatch(best: best)
         match = opened
         previousSnake = opened.game.snake
     }
 
     func progress(at date: Date) -> CGFloat {
+        _ = date
         guard isRunning else { return 1 }
-        let elapsed = date.timeIntervalSince(stepStarted)
+        let elapsed = Self.now() - stepStarted
         guard interval > 0 else { return 1 }
         return CGFloat(min(1, max(0, elapsed / interval)))
     }
@@ -528,9 +536,11 @@ final class SnakePlay {
             return
         }
         if accepted {
-            let elapsed = Date().timeIntervalSince(stepStarted)
+            let now = Self.now()
+            let elapsed = now - stepStarted
             interval = SnakeGame.hurriedInterval(elapsed: elapsed, interval: interval)
-            hurryDeadline = Date().addingTimeInterval(SnakeGame.hurryLead)
+            hurryDeadline = now + SnakeGame.hurryLead
+            launchLoop()
         }
     }
 
@@ -542,30 +552,51 @@ final class SnakePlay {
         next.restart()
         match = next
         previousSnake = match.game.snake
-        stepStarted = Date()
+        stepStarted = Self.now()
     }
 
     private func startLoop() {
         guard loop == nil else { return }
         interval = SnakeGame.tickInterval(score: match.game.score)
-        stepStarted = Date()
+        stepStarted = Self.now()
         isRunning = true
-        hurryDeadline = Date()
+        // Starting a match still steps on the next slice.
+        hurryDeadline = Self.now()
+        launchLoop()
+    }
+
+    /// Sleeps until the next step or hurry deadline instead of polling at display rate.
+    private func launchLoop() {
+        loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                guard let self else { return }
+            let delay = self.timeUntilNextStep()
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(min(delay, 60)), clock: .continuous)
                 if Task.isCancelled { break }
-                self?.tickIfDue()
+            }
+                self.tickIfDue()
             }
         }
+    }
+
+    private func timeUntilNextStep() -> TimeInterval {
+        let now = Self.now()
+        var target = stepStarted + interval
+        if let hurryDeadline, hurryDeadline < target {
+            target = hurryDeadline
+        }
+        return max(0, target - now)
     }
 
     /// A swipe finishes the current cell within a twentieth of a second.
     /// Starting a match still steps on the next slice.
     private func tickIfDue() {
         guard wantsRun, !match.game.isGameOver else { return }
-        let elapsed = Date().timeIntervalSince(stepStarted)
-        let hurried = hurryDeadline.map { Date() >= $0 } ?? false
+        let now = Self.now()
+        let elapsed = now - stepStarted
+        let hurried = hurryDeadline.map { now >= $0 } ?? false
         guard hurried || elapsed >= interval else { return }
         hurryDeadline = nil
         tick()
@@ -592,11 +623,11 @@ final class SnakePlay {
             next.noteScore()
         }
         interval = SnakeGame.tickInterval(score: next.game.score)
-        stepStarted = Date()
+        stepStarted = Self.now()
         match = next
         if next.best != previousBest {
             didBeatRecord = true
-            UserDefaults.standard.set(next.best, forKey: "bestScore")
+            UserDefaults.standard.set(next.best, forKey: Self.bestScoreKey)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } else if next.game.score > beforeScore {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

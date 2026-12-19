@@ -17,11 +17,26 @@ struct AppPasswordSettings: View {
             Section {
                 if router.passwordIsSet {
                     SecureField("Текущий пароль", text: $current)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.password)
                     SecureField("Новый пароль", text: $password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.newPassword)
                     SecureField("Повторите новый пароль", text: $confirm)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.newPassword)
                 } else {
                     SecureField("Пароль", text: $password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.newPassword)
                     SecureField("Повторите пароль", text: $confirm)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.newPassword)
                 }
             } header: {
                 Text(router.passwordIsSet ? "Сменить пароль" : "Задать пароль")
@@ -42,6 +57,23 @@ struct AppPasswordSettings: View {
                         dismiss()
                     }
                     .disabled(busy)
+                }
+            }
+            if !allowsLater {
+                Section {
+                    Picker("Версия Telegram Web", selection: Binding(
+                        get: { router.webClient },
+                        set: { router.webClient = $0 }
+                    )) {
+                        ForEach(TelegramWebClient.allCases, id: \.self) { client in
+                            Text(client.title).tag(client)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Клиент")
+                } footer: {
+                    Text("Web A — основной клиент. Web K можно выбрать, если нужна старая сессия или запасная версия.")
                 }
             }
         }

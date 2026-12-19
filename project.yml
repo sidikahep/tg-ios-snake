@@ -12,6 +12,7 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGNING_REQUIRED: NO
     AD_HOC_CODE_SIGNING_ALLOWED: YES
+    ENABLE_APP_INTENTS_METADATA_EXTRACTION: NO
 targets:
   PuzzleBoxCore:
     type: framework
@@ -29,7 +30,7 @@ targets:
     type: framework
     platform: macOS
     deploymentTarget:
-      macOS: "15.0"
+      macOS: "26.0"
     sources:
       - Sources/Core
     settings:
@@ -59,14 +60,18 @@ targets:
       properties:
         CFBundleName: Snake
         CFBundleDisplayName: Snake
-        CFBundleShortVersionString: "3.6.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "3.7.0"
+        CFBundleVersion: "20261219"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIRequiredDeviceCapabilities:
           - arm64
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: "Микрофон нужен для голосовых сообщений и звонков в Telegram Web."
+        NSCameraUsageDescription: "Камера нужна для фото и видео в Telegram Web."
+        NSPhotoLibraryUsageDescription: "Доступ к фото нужен для отправки изображений в Telegram Web."
+        NSPhotoLibraryAddUsageDescription: "Доступ нужен для сохранения изображений из Telegram Web."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.puzzlebox.snake
@@ -93,7 +98,7 @@ targets:
     type: bundle.unit-test
     platform: macOS
     deploymentTarget:
-      macOS: "15.0"
+      macOS: "26.0"
     sources:
       - Tests
     dependencies:

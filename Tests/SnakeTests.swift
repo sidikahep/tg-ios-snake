@@ -313,4 +313,54 @@ struct SnakeTests {
         #expect(!BoardMotion.animates(isRunning: true, secretOpen: true))
         #expect(!BoardMotion.animates(isRunning: false, secretOpen: true))
     }
+
+    @Test func hittingTheTailWhileGrowingEndsTheGame() {
+        var game = SnakeGame(
+            snake: [
+                SnakePoint(row: 1, column: 1),
+                SnakePoint(row: 1, column: 2),
+                SnakePoint(row: 2, column: 2),
+                SnakePoint(row: 2, column: 1),
+            ],
+            direction: .down,
+            food: SnakePoint(row: 2, column: 1)
+        )
+        let moved = game.step()
+        #expect(!moved)
+        #expect(game.isGameOver)
+        #expect(game.score == 0)
+    }
+
+    @Test func directionIsIgnoredAfterGameOver() {
+        var game = SnakeGame(
+            snake: [SnakePoint(row: 0, column: 0)],
+            direction: .up,
+            food: SnakePoint(row: 5, column: 5)
+        )
+        let moved = game.step()
+        #expect(!moved)
+        #expect(game.isGameOver)
+        let turned = game.setDirection(.right)
+        #expect(!turned)
+        #expect(game.direction == .up)
+    }
+
+    @Test func newGameKeepsScriptedPlacement() {
+        var game = SnakeGame(placement: .firstEmpty)
+        game.newGame()
+        #expect(game.food == SnakePoint(row: 0, column: 0))
+    }
+
+    @Test func noteScoreNeverLowersTheRecord() {
+        var match = SnakeMatch(
+            game: SnakeGame(
+                snake: straight(),
+                direction: .right,
+                food: SnakePoint(row: 0, column: 0)
+            ),
+            best: 7
+        )
+        match.noteScore()
+        #expect(match.best == 7)
+    }
 }
